@@ -214,9 +214,12 @@ function fitTables(root) {
   for (const holder of root.querySelectorAll(".table")) {
     const table = holder.firstElementChild;
     holder.classList.remove("small");
-    table.style.zoom = "";
+    table.style.zoom = holder.style.marginLeft = holder.style.width = "";
     if (table.offsetWidth <= holder.clientWidth + 0.5) continue;
     holder.classList.add("small");
+    // all of the window's width, from edge to edge
+    holder.style.marginLeft = `${-holder.getBoundingClientRect().left}px`;
+    holder.style.width = `${document.documentElement.clientWidth}px`;
     const scale = holder.clientWidth / table.offsetWidth;
     if (scale < 1) table.style.zoom = scale;
   }

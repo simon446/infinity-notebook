@@ -385,7 +385,7 @@
             position: absolute;
             /* its tip on the edge of the last character (or space), at the
                middle of the small letters; the other arrow's tip likewise */
-            left: calc(var(--spaces, 0) * var(--line) / 3 + .5px);
+            left: calc(min(var(--spaces, 0), 2) * var(--line) / 3 + .5px);
             bottom: -3.5px;
             width: 14px;
             height: 22px;
@@ -394,6 +394,8 @@
             -webkit-mask: var(--hook) center / contain no-repeat;
             mask: var(--hook) center / contain no-repeat;
         }
+        /* A line is broken early enough to leave room for that arrow. */
+        .reading pre .row { padding-right: calc(2 * var(--line) / 3); }
         .reading pre .row::before, .source .code::before {
             content: '';
             position: absolute;
@@ -409,8 +411,8 @@
         /* It runs on past the column of writing, to the edge of the window,
            over whole squares. */
         .reading > pre {
-            width: calc(50% + 50vw - 12px);
-            width: calc(round(down, 50% + 50vw - 12px, var(--line)) + 1px);
+            width: calc(50% + 50vw - 16px);
+            width: calc(round(down, 50% + 50vw - 16px, var(--line)) + 1px);
         }
         .reading pre code { background: none; padding: 0; font-size: inherit; line-height: inherit; }
 
@@ -443,8 +445,8 @@
         /* One wider than even that is made smaller until it fits (extras.mjs).
            Its rows are then not the lines of the page any more, so it gets
            a ground of its own, and lines of its own. */
-        .reading .table.small table { border-collapse: separate; border-spacing: 0; background: var(--ground); border-radius: 8px; }
-        .reading .table.small { margin-left: calc(50% - 50vw + 12px); }
+        .reading .table.small table { border-collapse: separate; border-spacing: 0; background: var(--ground); }
+        /* (it then runs from edge to edge of the window: extras.mjs) */
         .reading .table.small :is(th, td) { padding: 0 8px; }
         .reading .table.small tr + tr td { border-top: 1px solid var(--rule); }
         .reading .diagram .ground { fill: var(--ground); stroke: none; }
@@ -754,6 +756,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-PNGMY77O.js"></script>
+    <script type="module" src="./index-P2ABVIEC.js"></script>
 </body>
 </html>
