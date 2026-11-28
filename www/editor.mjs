@@ -421,7 +421,8 @@ export function createEditor(source, reading, { onEdit, onSubmit, onState }) {
 
     focus: () => view.focus(),
 
-    title: () => titleOf(editor.getMarkdown()),
+    /** The title of the page, or of `markdown`. */
+    title: (markdown = editor.getMarkdown()) => titleOf(markdown),
 
     /** Runs a formatting command by name, keeping the cursor on the page. */
     run(name) {

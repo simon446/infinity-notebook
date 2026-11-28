@@ -442,8 +442,8 @@ function showIcon(href) {
  * heading starts with becomes the tab's icon, in place of the notebook, and
  * is left out of the name.
  */
-function showTitle() {
-    const title = editor.title() ?? "";
+function showTitle(markdown) {
+    const title = editor.title(markdown) ?? "";
     const emoji = EMOJI.exec(title)?.[0];
     window.document.title = (emoji ? title.slice(emoji.length).trim() : title) || "Notes";
     showIcon(emoji ? emojiIcon(emoji) : NOTEBOOK_ICON);
@@ -481,6 +481,7 @@ async function showPage() {
         if (modelReady) hideNote();
         else showWork(describeFetching);
         let latest, frame;
+        let titled = false, linesRead = 0;
         try {
             const text = await ask({ type: "decode", page: number }, {
                 onStart() {
@@ -493,7 +494,16 @@ async function showPage() {
                     latest = text;
                     frame ??= requestAnimationFrame(() => {
                         frame = undefined;
-                        if (!thisJob.aborted && !thisJob.finished && !before.startsWith(latest)) write(latest, true);
+                        if (thisJob.aborted || thisJob.finished) return;
+                        if (!before.startsWith(latest)) write(latest, true);
+                        // The tab gets its name and icon as soon as the first
+                        // large heading is all there: its line has ended.
+                        const whole = latest.slice(0, latest.lastIndexOf("\n") + 1);
+                        if (titled || whole.length === linesRead) return;
+                        linesRead = whole.length;
+                        if (editor.title(whole) === undefined) return;
+                        titled = true;
+                        showTitle(whole);
                     });
                 },
             }, thisJob);
