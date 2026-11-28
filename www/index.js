@@ -30,8 +30,6 @@ const visitedList = document.getElementById('visited-list');
 const touch = window.matchMedia('(pointer: coarse)').matches;
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318 + Enter" : "Ctrl + Enter";
 
-// A tab with nothing written in it, until the page has been read.
-const BLANK_TITLE = "\u200e";
 
 // Pages are Markdown: rendered for reading, and edited as the text they are.
 const FIRST_PAGE = wasm.first_page();
@@ -408,7 +406,6 @@ function showFind() {
 }
 
 const favicon = document.getElementById('favicon');
-const BLANK_ICON = favicon.href;
 const NOTEBOOK_ICON = new URL('./favicon.ico', document.baseURI).href;
 // An emoji, with what may be joined to it: a skin tone, another emoji, a flag's second letter.
 const EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*|[\u{1F1E6}-\u{1F1FF}]{2})/u;
@@ -467,10 +464,8 @@ async function showPage() {
     searchMode = false;
     showFind();
     showPageName();
-    if (!knownPages.has(number)) {
-        window.document.title = BLANK_TITLE;
-        showIcon(BLANK_ICON);
-    }
+    // The tab keeps its name and icon until the new page's are known: they
+    // start out blank (index.html), and flipping pages does not blank them.
 
     // What is on the page stays there until the new page differs from it, so
     // that flipping between similar pages does not flicker.
