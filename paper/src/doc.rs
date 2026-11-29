@@ -1,6 +1,6 @@
 //! A page's Markdown, read into what it says: blocks, and the writing in them.
 
-use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Style {
@@ -28,6 +28,8 @@ pub enum Block {
     Quote { kind: Option<&'static str>, blocks: Vec<Block> },
     Code { language: String, text: String },
     Math(String),
+    /// its columns (-1 left, 0 middle, 1 right), its head, and its rows: cells of writing
+    Table { sides: Vec<i8>, head: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>> },
     Rule,
 }
 
@@ -46,6 +48,7 @@ enum Open {
     Blocks(Vec<Block>, Kind),
     Inlines(Vec<Inline>, u8),
     Code(String, String),
+    Table { sides: Vec<i8>, head: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>>, row: Vec<Vec<Inline>>, in_head: bool },
 }
 
 enum Kind {
@@ -135,6 +138,21 @@ pub fn read(markdown: &str) -> Page {
                     };
                     open.push(Open::Code(language, String::new()));
                 }
+                Tag::Table(sides) => {
+                    close_loose(&mut open);
+                    let sides = sides.iter().map(|side| match side {
+                        Alignment::Center => 0,
+                        Alignment::Right => 1,
+                        _ => -1,
+                    }).collect();
+                    open.push(Open::Table { sides, head: Vec::new(), rows: Vec::new(), row: Vec::new(), in_head: false });
+                }
+                Tag::TableHead => {
+                    if let Some(Open::Table { in_head, .. }) = open.last_mut() {
+                        *in_head = true;
+                    }
+                }
+                Tag::TableCell => open.push(Open::Inlines(Vec::new(), 8)),
                 Tag::Strong => style.bold = true,
                 Tag::Emphasis => style.italic = true,
                 Tag::Strikethrough => style.strike = true,
@@ -166,6 +184,28 @@ pub fn read(markdown: &str) -> Page {
                 TagEnd::CodeBlock => {
                     if let Some(Open::Code(language, text)) = open.pop() {
                         add(&mut open, Block::Code { language, text });
+                    }
+                }
+                TagEnd::TableCell => {
+                    if let Some(Open::Inlines(cell, _)) = open.pop() {
+                        if let Some(Open::Table { row, .. }) = open.last_mut() {
+                            row.push(cell);
+                        }
+                    }
+                }
+                TagEnd::TableHead | TagEnd::TableRow => {
+                    if let Some(Open::Table { head, rows, row, in_head, .. }) = open.last_mut() {
+                        if *in_head {
+                            *head = std::mem::take(row);
+                            *in_head = false;
+                        } else {
+                            rows.push(std::mem::take(row));
+                        }
+                    }
+                }
+                TagEnd::Table => {
+                    if let Some(Open::Table { sides, head, rows, .. }) = open.pop() {
+                        add(&mut open, Block::Table { sides, head, rows });
                     }
                 }
                 TagEnd::Strong => style.bold = false,

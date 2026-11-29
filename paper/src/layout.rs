@@ -103,6 +103,7 @@ impl<'a> Layout<'a> {
                 let line = Item::Line { x1: width * 0.3, y1: LINE / 2.0, x2: width * 0.7, y2: LINE / 2.0, width: 1.5, color: self.theme.ink };
                 vec![Row { lines: 1, items: vec![line], blank: false, keep: false }]
             }
+            Block::Table { sides, head, rows } => self.table(sides, head, rows, width),
             Block::Code { text, .. } => self.code(text, width),
             Block::Math(source) => self.code(source, width),
             Block::Quote { kind, blocks } => {
@@ -165,6 +166,85 @@ impl<'a> Layout<'a> {
                 rows
             }
         }
+    }
+
+    /// A table: its columns as wide as what is in them, or, when that is
+    /// more than the page, sharing the page; a cell's writing goes on in
+    /// the lines below, and a row is as many lines as its tallest cell.
+    fn table(&self, sides: &[i8], head: &[Vec<Inline>], rows: &[Vec<Vec<Inline>>], width: f64) -> Vec<Row> {
+        const BETWEEN: f64 = 20.0;
+        let columns = head.len().max(1);
+        let hand = |bold| Hand { size: TEXT, color: self.theme.ink, bold };
+        let natural = |cell: &Vec<Inline>, bold| -> f64 { self.signs(cell, hand(bold)).iter().map(|sign| sign.advance).sum() };
+        let mut wide = vec![0.0f64; columns];
+        for (index, cell) in head.iter().enumerate() {
+            wide[index] = wide[index].max(natural(cell, true));
+        }
+        for row in rows {
+            for (index, cell) in row.iter().enumerate().take(columns) {
+                wide[index] = wide[index].max(natural(cell, false));
+            }
+        }
+        let room = width - BETWEEN * (columns as f64 - 1.0);
+        if wide.iter().sum::<f64>() > room {
+            // The narrow columns keep their width; the others share what is left.
+            let mut fixed = vec![false; columns];
+            loop {
+                let open = fixed.iter().filter(|fixed| !**fixed).count();
+                if open == 0 {
+                    break;
+                }
+                let left = room - wide.iter().zip(&fixed).filter(|(_, fixed)| **fixed).map(|(wide, _)| *wide).sum::<f64>();
+                let share = (left / open as f64).max(TEXT * 2.0);
+                let mut changed = false;
+                for index in 0..columns {
+                    if !fixed[index] && wide[index] <= share {
+                        fixed[index] = true;
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    for index in 0..columns {
+                        if !fixed[index] {
+                            wide[index] = share.floor();
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let mut one = |cells: &[Vec<Inline>], bold: bool| {
+            let mut row = Row { lines: 1, items: Vec::new(), blank: false, keep: bold };
+            let mut left = 0.0;
+            for index in 0..columns {
+                let empty = Vec::new();
+                let cell = cells.get(index).unwrap_or(&empty);
+                for (line, written) in self.writing(cell, wide[index], hand(bold), 1).into_iter().enumerate() {
+                    let used: f64 = written.items.iter().map(|item| if let Item::Glyphs { width, .. } = item { *width } else { 0.0 }).sum();
+                    let spare = wide[index] - used;
+                    let shift = match sides.get(index) {
+                        Some(0) => spare / 2.0,
+                        Some(1) => spare,
+                        _ => 0.0,
+                    };
+                    row.items.extend(written.items.into_iter().map(|item| item.moved(left + shift.max(0.0), line as f64 * LINE)));
+                    row.lines = row.lines.max(line as u32 + 1);
+                }
+                left += wide[index] + BETWEEN;
+            }
+            if bold {
+                // (the head of a table is underlined, by a rule drawn over in ink)
+                let y = row.lines as f64 * LINE - 0.5;
+                row.items.push(Item::Line { x1: 0.0, y1: y, x2: left - BETWEEN, y2: y, width: 1.5, color: self.theme.ink });
+            }
+            out.push(row);
+        };
+        one(head, true);
+        for row in rows {
+            one(row, false);
+        }
+        out
     }
 
     /// The characters of some writing, each in the font that has it.
@@ -307,8 +387,21 @@ impl<'a> Layout<'a> {
             let mut start = 0;
             loop {
                 let inset = if start == 0 { 0 } else { 3 };
-                let end = (start + room - inset).min(characters.len());
+                // (the last two cells of a line are left for the mark that says it goes on)
+                let end = if characters.len() - start <= room - inset { characters.len() } else { start + room - inset - 2 };
                 let mut items = self.squares(squares);
+                let ink = self.theme.faded;
+                let stroke = |x1: f64, y1: f64, x2: f64, y2: f64| Item::Line { x1, y1, x2, y2, width: 1.5, color: ink };
+                if start > 0 {
+                    // goes on from the line above: down, and along to where it starts
+                    let tip = 3.0 * CELL - 2.0;
+                    items.extend([stroke(12.0, 8.0, 12.0, 21.0), stroke(12.0, 21.0, tip, 21.0), stroke(tip - 5.0, 17.0, tip, 21.0), stroke(tip - 5.0, 25.0, tip, 21.0)]);
+                }
+                if end < characters.len() {
+                    // goes on in the line below: from where it stops, down and back
+                    let from = (inset + end - start) as f64 * CELL + 3.0;
+                    items.extend([stroke(from + 12.0, 9.0, from + 12.0, 21.0), stroke(from + 12.0, 21.0, from, 21.0), stroke(from + 5.0, 17.0, from, 21.0), stroke(from + 5.0, 25.0, from, 21.0)]);
+                }
                 let x = inset as f64 * CELL;
                 // (runs of one font: nearly always all of it)
                 let mut from = start;
