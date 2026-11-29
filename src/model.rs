@@ -243,6 +243,10 @@ fn rotate(vector: &mut [f32], cos: &[f32], sin: &[f32]) {
 pub struct Context {
     model: Rc<Model>,
     position: usize,
+    /// If set, (first, last): only the first `first` and the last `last`
+    /// positions are remembered; the ones between are forgotten as the text
+    /// goes on, so a token never costs more than `first + last` positions.
+    window: Option<(usize, usize)>,
     /// Per layer, the keys and values of every position so far.
     keys: Vec<Vec<f32>>,
     values: Vec<Vec<f32>>,
@@ -266,6 +270,7 @@ impl Context {
         Context {
             model,
             position: 0,
+            window: None,
             keys: vec![Vec::new(); LAYERS],
             values: vec![Vec::new(); LAYERS],
             logits: vec![0.0; VOCAB],
@@ -283,6 +288,13 @@ impl Context {
         }
     }
 
+    /// Remembers only the first `first` and the last `last` positions from
+    /// now on. (`truncate` cannot be used on a context that forgets.)
+    pub fn forget_between(&mut self, first: usize, last: usize) {
+        assert!(first >= 1 && last >= 1);
+        self.window = Some((first, last));
+    }
+
     /// The logits for the token after the ones fed so far.
     pub fn logits(&self) -> &[f32] {
         &self.logits
@@ -291,7 +303,7 @@ impl Context {
     /// Forgets everything after the first `positions` tokens that were fed.
     /// The logits are stale until the next `feed`.
     pub fn truncate(&mut self, positions: usize) {
-        assert!(positions <= self.position);
+        assert!(positions <= self.position && self.window.is_none());
         self.position = positions;
         for cache in self.keys.iter_mut().chain(self.values.iter_mut()) {
             cache.truncate(positions * KV_DIM);
@@ -343,10 +355,16 @@ impl Context {
         rotate(&mut self.key, cos, sin);
         self.keys[index].extend_from_slice(&self.key);
         self.values[index].extend_from_slice(&self.value);
+        if let Some((first, last)) = self.window {
+            if self.keys[index].len() > (first + last) * KV_DIM {
+                self.keys[index].drain(first * KV_DIM..(first + 1) * KV_DIM);
+                self.values[index].drain(first * KV_DIM..(first + 1) * KV_DIM);
+            }
+        }
 
         let keys = &self.keys[index];
         let values = &self.values[index];
-        let positions = self.position + 1;
+        let positions = keys.len() / KV_DIM;
         let scale = 1.0 / libm::sqrtf(HEAD_DIM as f32);
         for head in 0..HEADS {
             // Several query heads share each key/value head.
