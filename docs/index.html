@@ -951,30 +951,91 @@
             }
             body { background: none; }
             .bar, .corner, aside.note, .drafts, .sketcher { display: none !important; }
-            /* a full sheet of rules, however little is written on it */
-            .notebook { min-height: calc(100vh - var(--line)); }
-            .sheet, .editing .sheet {
-                padding-top: 0;
-                /* the rules are a background; print them all the same */
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-                /* Every sheet starts its rules afresh, as it starts its
-                   writing at the top. So the writing is not pushed down onto
-                   the rules, as on screen; the rules are pulled up under it. */
-                -webkit-box-decoration-break: clone;
-                box-decoration-break: clone;
-                background-position: 0 calc(-1 * var(--shift-text, 9px));
-            }
+            .sheet, .editing .sheet { padding-top: 0; background: none; }
             .content { min-height: 0; padding: 0 2px; }
             .source, .editing .source { display: none; }
             .editing .reading { display: block; }
             .content code { background: none; }
             .content a { color: inherit; }
-            .reading > pre { width: auto; }
+
+            /* The rules. On paper they are not one background behind the
+               whole page, as on screen: a browser cuts that background
+               where the sheets end, wherever a rule happens to be, and from
+               the second sheet on the writing is no longer on the rules.
+               Every block of the page brings its own rules instead, under
+               itself and under the empty line above it (which is here a
+               border, for the rules to be drawn in). Wherever a block ends
+               up, on whichever sheet, its writing is on its rules. */
+            .reading > * {
+                --rules: linear-gradient(to bottom, var(--rule) 1px, transparent 1px);
+                background-image: var(--rules);
+                background-size: 100% var(--line);
+                background-repeat: repeat;
+                /* (a block set lower for its larger writing has its rules that much higher) */
+                background-position: 0 calc(var(--line) - 1px - var(--shift-text, 9px) - var(--own, 0px));
+                background-origin: border-box;
+                background-clip: border-box;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                /* A block that goes on over the sheet starts its rules
+                   afresh there (and its empty line with them): the room
+                   left at the foot of the sheet before would otherwise
+                   throw them off. Few blocks need it: see below. */
+                -webkit-box-decoration-break: clone;
+                box-decoration-break: clone;
+            }
+            .reading > :not(:first-child) { margin-top: 0; border-top: var(--line) solid transparent; }
+            .reading > h1 { --own: var(--shift-h1, 11px); }
+            .reading > h2 { --own: var(--shift-h2, -2px); }
+            .reading > h3 { --own: var(--shift-h3, -1px); }
+            .reading > :is(h4, h5, h6) { --own: var(--shift-h4, 0px); }
+            /* Code: its squares, and the rules across them. On screen a
+               block of code is lifted to start on the rule above it; on
+               paper that would cut its first line off at the top of a new
+               sheet, so it stays where it is and its squares are drawn from
+               the rule up in the empty line above it. */
+            .reading > pre {
+                width: auto;
+                top: var(--shift-pre, 0px);
+                padding-top: 0;
+                margin-bottom: calc(-1 * var(--tail));
+                background-image: var(--rules), linear-gradient(to right, var(--rule) 1px, transparent 1px);
+                background-size: 100% var(--line), var(--line) calc(100% - var(--line) - var(--tail));
+                background-position: 0 calc(var(--line) - var(--rise)), 0 calc(var(--line) - var(--rise));
+                background-repeat: repeat, repeat-x;
+            }
+            .reading > hr { background-origin: padding-box; background-clip: padding-box; }
+
+            /* What is drawn through a mask on screen (a browser may print
+               the mask as a black block) is on paper the drawing itself. */
+            .reading ul > li.task::before, .reading .control input[type="checkbox"], .content .turn::after, .reading .math.display.cells .frac-line::after, .reading .math .katex .op-symbol.large-op.tall::after {
+                -webkit-mask: none;
+                mask: none;
+                background: var(--drawn) center / contain no-repeat;
+            }
+            .reading ul > li.task::before, .reading .control input[type="checkbox"] { --drawn: var(--box); }
+            .content .turn::after { --drawn: var(--hook); }
+            .reading .math.display.cells .frac-line::after { --drawn: var(--bar); background-size: 100% 100%; }
+            .reading .math .katex .op-symbol.large-op.tall::after { --drawn: var(--sign); }
+            .reading pre .row::before { -webkit-mask: none; mask: none; background: var(--turn) 0 0 / var(--line) var(--line) repeat-y; }
+
+            /* Paper is as wide as it is: nothing runs on to the edge of a
+               window, and what was fitted to the window is as it comes. */
+            .reading > pre, .reading .sketch, .reading .math.display.squared { width: auto; }
+            .reading .table { margin-left: 0 !important; margin-right: 0; width: auto !important; overflow: visible; }
+            .reading .table table { zoom: 1 !important; }
+            .reading .sketch, .reading .math.display.squared { box-sizing: content-box; }
+            /* (where a line of code is broken depends on the width: only the arrow that says it goes on stays) */
+            .content .turn { display: none; }
             /* A drawing stays in one piece, on one sheet, and is as tall as
                it is drawn: split over two sheets it would be printed over. */
-            .reading .diagram { display: block; height: auto !important; break-inside: avoid; }
+            .reading .diagram { display: block; margin-left: 0; margin-right: 0; height: auto !important; break-inside: avoid; }
             .reading .diagram svg { margin: 0 auto; max-width: 100%; max-height: 225mm; }
+            /* Only what is long goes over the sheet at all: a list between its items, code between its lines. */
+            .reading .sketch, .reading .math.display, .reading .table, .reading .control, .reading pre .row, .reading li, .reading tr,
+            .reading p, .reading blockquote, .reading .cell .out > * { break-inside: avoid; }
+            /* (a heading is not left behind at the foot of a sheet) */
+            .reading :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
         }
         @media print and (max-width: 160mm) { .notebook { zoom: .88; } }  /* A5: 7 mm */
         @media print and (max-width: 115mm) { .notebook { zoom: .76; } }  /* A6: 6 mm */
@@ -1072,6 +1133,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-WJC6GQOG.js"></script>
+    <script type="module" src="./index-5VN7LSM3.js"></script>
 </body>
 </html>

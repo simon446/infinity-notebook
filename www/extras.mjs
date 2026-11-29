@@ -308,7 +308,19 @@ function squareMath(root) {
     for (const part of written.querySelectorAll("[data-moved]")) part.style.transform = "";
     const room = piece.clientWidth;
     wholeCells(piece);
-    const box = () => { const range = document.createRange(); range.selectNodeContents(written); return range.getBoundingClientRect(); };
+    // Where its ink is: the box around everything written in it. (Asked of
+    // each part: what the whole says of itself leaves out, in some
+    // browsers, the parts that KaTeX has moved up or down.)
+    const box = () => {
+      let [top, bottom] = [Infinity, -Infinity];
+      for (const part of written.querySelectorAll("*")) {
+        const rect = part.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0 || part.classList.contains("katex-strut") || part.classList.contains("pstrut") || part.classList.contains("vlist-s")) continue;
+        if (part.children.length > 0 && !part.classList.contains("frac-line")) continue;
+        [top, bottom] = [Math.min(top, rect.top), Math.max(bottom, rect.bottom)];
+      }
+      return { top, bottom, height: bottom - top };
+    };
     let ink = box();
     const wide = Math.max(...[...written.querySelectorAll(".katex-base")].map((part) => part.getBoundingClientRect().right)) - written.getBoundingClientRect().left;
     if (wide > room + 0.5) {
