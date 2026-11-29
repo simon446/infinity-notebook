@@ -13,7 +13,7 @@ import { Fragment, Schema, Slice } from "prosemirror-model";
 import { EditorState, Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 
-import { coloursOf, drawSketch, EMOJI_IN_CODE, enhance } from "./extras.mjs";
+import { coloursOf, EMOJI_IN_CODE, enhance, patchBlocks } from "./extras.mjs";
 import { linkify, markdownIt, titleOf } from "./markdown.mjs";
 
 // ---------------------------------------------------------------- editing
@@ -451,28 +451,10 @@ export function createEditor(source, reading, { onEdit, onSubmit, onState }) {
       const key = `${growing ? "growing" : "whole"}\n${markdown}`;
       if (key === rendered) return;
       rendered = key;
-      const fresh = document.createElement("template");
-      fresh.innerHTML = markdownIt.render(markdown, { growing, source: markdown });
-      for (const node of [...reading.childNodes]) if (node.renderedFrom === undefined) node.remove();
-      const blocks = [...fresh.content.children];
-      blocks.forEach((block, index) => {
-        const html = block.outerHTML;
-        const shown = reading.children[index];
-        if (shown?.renderedFrom === html) return;
-        // A sketch that has changed (it is being read out, stroke by
-        // stroke) is drawn again where it is, so that it does not flicker.
-        if (shown?.classList.contains("sketch") && block.classList.contains("sketch")) {
-          shown.renderedFrom = html;
-          shown.dataset.source = block.dataset.source;
-          shown.classList.toggle("unfinished", block.classList.contains("unfinished"));
-          drawSketch(shown);
-          return;
-        }
-        block.renderedFrom = html;
-        if (shown) shown.replaceWith(block);
-        else reading.append(block);
-      });
-      while (reading.children.length > blocks.length) reading.lastElementChild.remove();
+      const computing = /^\s{0,3}(?:`{3,}|~{3,})\s*python\s+run\b/im.test(markdown);
+      patchBlocks(reading, markdownIt.render(markdown, { growing, source: markdown, computing }));
+      // A page that computes: its program is run, and what it answers shown.
+      if (reading.querySelector(".cell[data-cell], .computed")) import("./compute.mjs").then(({ compute }) => compute(reading), () => {});
       // Diagrams, math and coloured code: at once for what has just come,
       // but not more often than a few times a second, as a page that is
       // being read out changes with every word.

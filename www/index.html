@@ -635,6 +635,56 @@
         .hljs-emphasis { font-style: italic; }
         .hljs-strong { font-weight: bold; }
 
+        /* Computing. Under a block of the page's program: the controls it
+           asked for, a line each, and what it has to show, written in
+           pencil. */
+        .reading pre.put-away { display: none; }
+        .reading .cell.blank { display: none; }
+        .reading .cell .out > * + *, .reading .cell .controls:not(:empty) + .out:not(:empty) { margin-top: var(--line); }
+        .reading .answer { margin: 0; color: var(--code-blue); }
+        .reading .answer.wrong, .reading .computed.wrong { color: var(--code-red); }
+        .reading .computed { color: var(--code-blue); }
+        .reading .control { display: flex; align-items: center; gap: 12px; height: var(--line); }
+        .reading .control-name { color: var(--faded-ink); }
+        .reading .control output { min-width: 3ch; color: var(--code-blue); }
+        .reading .control input { margin: 0; font: inherit; color: var(--code-blue); }
+        /* a number or some words: written on a line, as on a form */
+        .reading .control input:is([type="number"], [type="text"]) {
+            width: min(12em, 60%);
+            height: calc(var(--line) - 4px);
+            padding: 0 2px;
+            border: 0;
+            border-bottom: 1.5px solid var(--faded-ink);
+            border-radius: 0;
+            outline: 0;
+            background: none;
+        }
+        .reading .control input:is([type="number"], [type="text"]):focus { border-bottom-color: var(--ink); }
+        /* a slider: a line drawn across, and a bead on it */
+        .reading .control input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 0 1 12em;
+            height: var(--line);
+            background: none;
+            cursor: pointer;
+            touch-action: pan-y;
+        }
+        .reading .control input[type="range"]::-webkit-slider-runnable-track { height: 2px; border-radius: 2px; background: var(--ink); }
+        .reading .control input[type="range"]::-moz-range-track { height: 2px; border-radius: 2px; background: var(--ink); }
+        .reading .control input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            margin-top: -7px;
+            border: 2px solid var(--ink);
+            border-radius: 50% 46% 52% 48%;
+            background: var(--paper);
+        }
+        .reading .control input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--ink); border-radius: 50% 46% 52% 48%; background: var(--paper); }
+        /* a tick: the box of a task */
+        .reading .control input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--ink); }
+
         /* A sketch is drawn on the squared paper code and math are written
            on: its own squares are those of the page (extras.mjs draws it). */
         .reading .sketch {

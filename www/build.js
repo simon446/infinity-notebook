@@ -23,6 +23,10 @@ async function build() {
   // The hand that code is written in.
   for (const font of ["ComicMono.ttf", "ComicMono-Bold.ttf"]) copy(path.join("node_modules", "comic-mono", font), path.join("fonts", font));
 
+  // What runs a page's Python: MicroPython, and what it is run by.
+  for (const file of ["micropython.mjs", "micropython.wasm"]) copy(path.join("node_modules", "@micropython", "micropython-webassembly-pyscript", file), path.join("micropython", file));
+  copy("compute.py", path.join("micropython", "compute.py"));
+
   // The hand that math is written in.
   copy(path.join("comic-relief", "ComicRelief-Regular.woff2"), path.join("fonts", "ComicRelief-Regular.woff2"));
 

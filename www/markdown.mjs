@@ -45,6 +45,16 @@ rules.fence = (tokens, index, _options, env) => {
   if (token.info.trim().toLowerCase() === "sketch") {
     return `<figure class="sketch${growing() ? " unfinished" : ""}" data-source="${escapeHtml(token.content)}"></figure>\n`;
   }
+  // A ```python run block is part of the page's program (compute.mjs): it
+  // is shown as the code it is, and under it what it has to show. (Not in
+  // what a program itself writes, and not before all of it has come.)
+  const program = /^python\s+run\b(.*)$/i.exec(token.info.trim());
+  if (program && !env.nested) {
+    const code = `<pre${/\bhide\b/i.test(program[1]) ? ' class="put-away"' : ""}><code class="language-python">${rows(token.content)}</code></pre>\n`;
+    if (growing()) return code;
+    env.cells = (env.cells ?? 0) + 1;
+    return `${code}<div class="cell blank" data-cell="${env.cells - 1}" data-source="${escapeHtml(token.content)}"></div>\n`;
+  }
   if (token.info.trim().toLowerCase() !== "mermaid") {
     const language = token.info.trim().split(/\s+/)[0];
     return `<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ""}>${rows(token.content)}</code></pre>\n`;
@@ -84,6 +94,24 @@ markdownIt.inline.ruler.after("escape", "math", (state, silent) => {
   state.pos = end + fence.length;
   return true;
 });
+
+// On a page that computes, {people * 2} in its writing is a value worked
+// out by its program (compute.mjs), shown in place of the braces.
+markdownIt.inline.ruler.after("escape", "computed", (state, silent) => {
+  const { src, pos } = state;
+  if (!state.env.computing || src[pos] !== "{") return false;
+  let [end, deep] = [pos + 1, 1];
+  for (; end < src.length && deep > 0 && src[end] !== "\n"; end++) deep += src[end] === "{" ? 1 : src[end] === "}" ? -1 : 0;
+  const inside = src.slice(pos + 1, end - 1);
+  if (deep !== 0 || inside.trim() === "") return false;
+  if (!silent) state.push("computed", "span", 0).content = inside.trim();
+  state.pos = end;
+  return true;
+});
+rules.computed = (tokens, index) => {
+  const source = escapeHtml(tokens[index].content);
+  return `<span class="computed" data-expr="${source}">{${source}}</span>`;
+};
 
 markdownIt.block.ruler.before("fence", "math", (state, startLine, endLine, silent) => {
   const lineText = (line) => state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);

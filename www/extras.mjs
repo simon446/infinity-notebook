@@ -630,13 +630,57 @@ function place(figure, svg) {
 /** Draws the diagrams under `root`. Until one is drawn its source shows. */
 function drawDiagrams(root) {
   // (one that is still being written is left as its source until it is whole)
-  for (const figure of root.querySelectorAll(".diagram:not(.drawn):not(.unfinished)")) {
+  for (const figure of root.querySelectorAll(".diagram:not(.drawn):not(.unfinished), .diagram[data-stale]:not(.unfinished)")) {
     const source = figure.dataset.source;
     draw(source).then((svg) => {
       // The page may have changed while this was being drawn.
-      if (svg && figure.isConnected && figure.dataset.source === source) place(figure, svg);
+      if (!svg || !figure.isConnected || figure.dataset.source !== source) return;
+      delete figure.dataset.stale;
+      place(figure, svg);
     });
   }
+}
+
+/**
+ * Puts the blocks of `html` into `container`, touching only those that
+ * differ from what is shown: the rest stay as they are, drawn and typeset.
+ * A sketch or a diagram that has changed is drawn again where it is (the
+ * diagram keeps its old drawing until the new one is ready), so that a
+ * page that is being read out, or whose sliders are being moved, changes
+ * smoothly.
+ */
+export function patchBlocks(container, html) {
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html;
+  for (const node of [...container.childNodes]) if (node.renderedFrom === undefined) node.remove();
+  const blocks = [...fresh.content.children];
+  blocks.forEach((block, index) => {
+    const source = block.outerHTML;
+    const shown = container.children[index];
+    if (shown?.renderedFrom === source) return;
+    for (const kind of ["sketch", "diagram"]) {
+      if (!shown?.classList.contains(kind) || !block.classList.contains(kind) || (kind === "diagram" && !shown.classList.contains("drawn"))) continue;
+      shown.renderedFrom = source;
+      shown.dataset.source = block.dataset.source;
+      shown.classList.toggle("unfinished", block.classList.contains("unfinished"));
+      if (kind === "sketch") drawSketch(shown);
+      else shown.dataset.stale = "yes";
+      return;
+    }
+    // A table of the same shape has only what is written in it changed.
+    if (shown?.classList.contains("table") && block.classList.contains("table")) {
+      const [before, after] = [shown.querySelectorAll("th, td"), block.querySelectorAll("th, td")];
+      if (before.length === after.length && shown.querySelectorAll("tr").length === block.querySelectorAll("tr").length) {
+        after.forEach((cell, at) => { if (before[at].innerHTML !== cell.innerHTML) before[at].innerHTML = cell.innerHTML; });
+        shown.renderedFrom = source;
+        return;
+      }
+    }
+    block.renderedFrom = source;
+    if (shown) shown.replaceWith(block);
+    else container.append(block);
+  });
+  while (container.children.length > blocks.length) container.lastElementChild.remove();
 }
 
 const pages = new Set(); // the elements that pages have been rendered into
@@ -668,6 +712,11 @@ export function enhance(root) {
     // a folded section that opens or closes changes the height of its block
     root.addEventListener("toggle", () => snap(root), true);
   }
+  dress(root);
+}
+
+/** Colours, typesets and draws what is under `root`, and stands it on the rules. */
+export function dress(root) {
   colourCode(root);
   typesetMath(root);
   drawSketches(root);

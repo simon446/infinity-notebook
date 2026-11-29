@@ -22,6 +22,13 @@ a drawing board that straightens lines, turns boxes and circles drawn by hand in
 and thins strokes out as they are drawn; a page being read out draws its sketches stroke
 by stroke.
 
+A page can compute as well. Its ```` ```python run ```` blocks are one program, run from
+top to bottom by [MicroPython](https://micropython.org/) (`www/compute.py`), with controls
+(`slider`, `number`, `text`, `checkbox`), tables, plots and drawings, and `{values}` in the
+writing that are worked out by it. It runs in a frame with no origin, network or storage
+(`www/compute.mjs`), since a page can come from anywhere. Moving a control runs the page
+again and changes only what is shown, never the page or its number.
+
 Decoding a page needs exactly the numbers that were produced when it was encoded, on every
 device. So the model does not run on a general runtime or a GPU but in `src/model.rs`, a
 small engine for this one model: the matrix products are exact integer arithmetic (8-bit
