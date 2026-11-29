@@ -351,10 +351,12 @@
             box-sizing: border-box;
             width: calc(50% + 50vw - 16px);
             width: calc(round(down, 50% + 50vw - 16px, var(--line)) + 1px);
+            z-index: 0; /* a layer of its own, so that its squares go behind its writing */
         }
         .source .code::after {
             content: '';
             position: absolute;
+            z-index: -1;
             left: 0;
             top: calc(-1px - var(--shift-text, 9px) - var(--shift-pre, 0px));
             width: 100%;
