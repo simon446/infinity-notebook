@@ -9,8 +9,10 @@
 //   r 4 6 20 12        a rectangle: left, top, width, height
 //   e 30 12 8 6        an ellipse: its middle, and half its width and height
 //   l 4 20 40 20       a straight line from one point to another
-//   s 10,10 2,3 4,1    a stroke drawn freehand: where it starts, then each
-//                      move from the point before
+//   p 10,30 12,0 -6,-9 -6,9   straight lines from point to point: where
+//                      they start, then each move from the point before
+//                      (a polygon is one that comes back to its start)
+//   s 10,10 2,3 4,1    a stroke drawn freehand, written the same way
 //
 // The shapes are stored as what they are and drawn unsteadily when shown,
 // which is both smaller and tidier than the points of a shape drawn by hand.
@@ -33,7 +35,7 @@ export function parse(text, growing = false) {
     // the last word of a line that is still being written may get longer
     if (last && !/\s$/.test(line)) words = words.slice(0, -1);
     const [kind, ...rest] = words;
-    if (kind === "s") {
+    if (kind === "s" || kind === "p") {
       const moves = [];
       for (const pair of rest) {
         const [x, y, more] = pair.split(",");
@@ -56,9 +58,9 @@ export function parse(text, growing = false) {
 /** Writes a sketch as text. */
 export function write(items) {
   return items.map((item) => {
-    if (item.kind !== "s") return `${item.kind} ${item.at.join(" ")}`;
+    if (!item.points) return `${item.kind} ${item.at.join(" ")}`;
     const moves = item.points.map(([x, y], index) => (index === 0 ? `${x},${y}` : `${x - item.points[index - 1][0]},${y - item.points[index - 1][1]}`));
-    return `s ${moves.join(" ")}`;
+    return `${item.kind} ${moves.join(" ")}`;
   }).join("\n");
 }
 
@@ -66,7 +68,7 @@ export function write(items) {
 export function extent(items) {
   let [right, bottom] = [0, 0];
   for (const item of items) {
-    const corners = item.kind === "s" ? item.points
+    const corners = item.points ? item.points
       : item.kind === "r" ? [[item.at[0] + item.at[2], item.at[1] + item.at[3]]]
       : item.kind === "e" ? [[item.at[0] + item.at[2], item.at[1] + item.at[3]]]
       : [[item.at[0], item.at[1]], [item.at[2], item.at[3]]];
@@ -106,10 +108,16 @@ export function draw(picture, items, rough) {
   const pen = rough.svg(picture);
   const nodes = items.map((item, index) => {
     const how = { seed: index + 1, roughness: 0.9, bowing: 1.2, stroke: "currentColor", strokeWidth: 1.3 };
-    const at = item.kind === "s" ? [] : item.at.map((value) => value * UNIT);
+    const at = item.points ? [] : item.at.map((value) => value * UNIT);
     if (item.kind === "r") return pen.rectangle(at[0], at[1], at[2], at[3], how);
     if (item.kind === "e") return pen.ellipse(at[0], at[1], 2 * at[2], 2 * at[3], how);
     if (item.kind === "l") return pen.line(at[0], at[1], at[2], at[3], how);
+    if (item.kind === "p") {
+      const corners = item.points.map(([x, y]) => [x * UNIT, y * UNIT]);
+      const [first, last] = [corners[0], corners[corners.length - 1]];
+      const closed = corners.length > 3 && first[0] === last[0] && first[1] === last[1];
+      return closed ? pen.polygon(corners.slice(0, -1), how) : pen.linearPath(corners, how);
+    }
     const line = document.createElementNS(SVG, "path");
     line.setAttribute("d", strokePath(item.points.map(([x, y]) => [x * UNIT, y * UNIT])));
     line.setAttribute("class", "stroke");
@@ -139,44 +147,124 @@ function simplify(points, within) {
   return [...simplify(points.slice(0, worst + 1), within).slice(0, -1), ...simplify(points.slice(worst), within)];
 }
 
+const GRID = 6; // units from one line of the squared paper to the next
+
+/** How far `point` is from the line from `from` to `to`. */
+function offLine([x, y], from, to) {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const along = dx * dx + dy * dy === 0 ? 0 : Math.max(0, Math.min(1, ((x - from[0]) * dx + (y - from[1]) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(x - from[0] - along * dx, y - from[1] - along * dy);
+}
+
+/** The turn at `corner` between the way in and the way out, in degrees. */
+function turn(before, corner, after) {
+  const [inX, inY, outX, outY] = [corner[0] - before[0], corner[1] - before[1], after[0] - corner[0], after[1] - corner[1]];
+  const straight = (inX * outX + inY * outY) / (Math.hypot(inX, inY) * Math.hypot(outX, outY) || 1);
+  return Math.acos(Math.max(-1, Math.min(1, straight))) * 180 / Math.PI;
+}
+
 /**
- * What a line drawn by hand through `points` (in pixels) is kept as. With
- * `tidy`, one that is nearly straight is a straight line, and one that
- * comes back to where it began as a rectangle or an ellipse is that shape.
- * Anything else is a stroke: the points it needs, and no more, on the
- * grid. Nothing is ever reordered: a stroke goes the way it was drawn.
+ * What a line drawn by hand through `points` (in pixels) is kept as.
+ *
+ * With `tidy`, what was meant as a shape becomes that shape: a nearly
+ * straight line, straight lines from corner to corner (a polygon, if they
+ * come back to where they began), a rectangle, an ellipse. Anything else is
+ * a stroke: the points it needs, and no more.
+ *
+ * With `onLines`, it is put on the lines of the squared paper: the corners
+ * of shapes go to where lines cross, and the points of a stroke to a line
+ * that they are close to. Without it they go to the fine grid of UNIT.
+ *
+ * Nothing is ever reordered: everything goes the way it was drawn.
  */
-export function recognise(points, tidy = true) {
+export function recognise(points, tidy = true, onLines = true) {
   if (points.length === 0) return undefined;
+  const corner = (value) => (onLines ? GRID * Math.round(value / (GRID * UNIT)) : snap(value, 1));
   const [first, last] = [points[0], points[points.length - 1]];
   let length = 0;
   for (let index = 1; index < points.length; index++) length += distance(points[index - 1], points[index]);
   const chord = distance(first, last);
-  if (tidy && length > 0) {
-    const off = Math.max(...points.map(([x, y]) => (chord === 0 ? 0
-      : Math.abs((last[0] - first[0]) * (first[1] - y) - (first[0] - x) * (last[1] - first[1])) / chord)));
-    if (chord > 20 && length < 1.12 * chord && off <= Math.max(5, 0.05 * length)) {
-      return { kind: "l", at: [snap(first[0], 2), snap(first[1], 2), snap(last[0], 2), snap(last[1], 2)] };
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  // written without the corners that snapping has put on top of each other
+  const cornered = (corners, closed) => {
+    const kept = [];
+    for (const [x, y] of corners) {
+      const point = [corner(x), corner(y)];
+      const before = kept[kept.length - 1];
+      if (!before || before[0] !== point[0] || before[1] !== point[1]) kept.push(point);
     }
-    if (length > 90 && chord < Math.max(22, 0.18 * length)) {
+    if (closed && kept.length > 1 && kept[0][0] === kept[kept.length - 1][0] && kept[0][1] === kept[kept.length - 1][1]) kept.pop();
+    return kept;
+  };
+  if (tidy && length > 0) {
+    const off = Math.max(...points.map((point) => offLine(point, first, last)));
+    if (chord > 20 && length < 1.12 * chord && off <= Math.max(5, 0.05 * length)) {
+      const ends = cornered([first, last], false);
+      if (ends.length === 2) return { kind: "l", at: [...ends[0], ...ends[1]] };
+    }
+    const closed = length > 90 && chord < Math.max(22, 0.18 * length);
+    // its corners: the points a line through fewer of them needs, less those it only bends at
+    const loop = closed ? [...points, first] : points;
+    let corners = simplify(loop, Math.max(6, 0.035 * length));
+    if (closed) corners = corners.slice(0, -1);
+    const sharp = (index) => {
+      const count = corners.length;
+      if (!closed && (index === 0 || index === count - 1)) return true;
+      return turn(corners[(index - 1 + count) % count], corners[index], corners[(index + 1) % count]) > 22;
+    };
+    corners = corners.filter((_, index) => sharp(index));
+    const sides = corners.map((from, index) => [from, corners[(index + 1) % corners.length]]).slice(0, closed ? corners.length : -1);
+    // how far the drawn line is from straight lines between those corners: on the whole, and at worst
+    const offSides = sides.length === 0 ? [Infinity] : points.map((point) => Math.min(...sides.map(([from, to]) => offLine(point, from, to))));
+    const fit = mean(offSides);
+    const straightSided = corners.length >= 3 && corners.length <= 9 && fit < Math.max(2.6, 0.008 * length) && Math.max(...offSides) < Math.max(7, 0.028 * length);
+
+    let round = Infinity;
+    let box;
+    if (closed) {
       const xs = points.map(([x]) => x);
       const ys = points.map(([, y]) => y);
       const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const [midX, midY, halfX, halfY] = [(left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2];
-      if (halfX > 8 && halfY > 8) {
-        const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
-        const round = mean(points.map(([x, y]) => Math.abs(Math.hypot((x - midX) / halfX, (y - midY) / halfY) - 1)));
-        const square = mean(points.map(([x, y]) => Math.min(x - left, right - x, y - top, bottom - y))) / Math.min(halfX, halfY);
-        if (Math.min(round, square) < 0.17) {
-          if (square < round) return { kind: "r", at: [snap(left, 2), snap(top, 2), Math.max(2, snap(right - left, 2)), Math.max(2, snap(bottom - top, 2))] };
-          return { kind: "e", at: [snap(midX, 1), snap(midY, 1), Math.max(1, snap(halfX, 1)), Math.max(1, snap(halfY, 1))] };
-        }
+      box = { left, right, top, bottom, midX: (left + right) / 2, midY: (top + bottom) / 2, halfX: (right - left) / 2, halfY: (bottom - top) / 2 };
+      if (box.halfX > 8 && box.halfY > 8) round = mean(points.map(([x, y]) => Math.abs(Math.hypot((x - box.midX) / box.halfX, (y - box.midY) / box.halfY) - 1)));
+    }
+    // (a circle drawn by hand also has a few "corners": it is told from a polygon by how round it is)
+    // A circle drawn by hand has a few "corners" too. It is a polygon only
+    // if straight sides fit it clearly better than an ellipse does.
+    const roundFit = closed && round < Infinity ? round * (box.halfX + box.halfY) / 2 : Infinity;
+    if (closed && straightSided && (corners.length < 5 ? round > 0.075 : fit < 0.6 * roundFit)) {
+      // four corners with level and upright sides are a rectangle
+      const upright = corners.length === 4 && sides.every(([from, to]) => {
+        const lean = Math.abs(Math.atan2(to[1] - from[1], to[0] - from[0]) * 180 / Math.PI) % 90;
+        return Math.min(lean, 90 - lean) < 14;
+      });
+      if (upright) {
+        const [left, top, right, bottom] = [corner(box.left), corner(box.top), corner(box.right), corner(box.bottom)];
+        if (right > left && bottom > top) return { kind: "r", at: [left, top, right - left, bottom - top] };
       }
+      const kept = cornered(corners, true);
+      if (kept.length >= 3) return { kind: "p", points: [...kept, kept[0]] };
+    }
+    if (closed && round < 0.17) {
+      const [left, top, right, bottom] = [corner(box.left), corner(box.top), corner(box.right), corner(box.bottom)];
+      // (halves of a square are allowed: a circle may sit in one square)
+      if (right > left && bottom > top) return { kind: "e", at: [(left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2].map(Math.round) };
+    }
+    if (!closed && straightSided) {
+      const kept = cornered(corners, false);
+      if (kept.length >= 3) return { kind: "p", points: kept };
+      if (kept.length === 2) return { kind: "l", at: [...kept[0], ...kept[1]] };
     }
   }
+  // a stroke: each of its points goes to a line of the paper that it is close to
+  const near = (value) => {
+    const fine = snap(value, 1);
+    const line = GRID * Math.round(value / (GRID * UNIT));
+    return onLines && Math.abs(value - line * UNIT) <= 7 ? line : fine;
+  };
   const kept = [];
   for (const [x, y] of simplify(points, 2.5)) {
-    const point = [snap(x, 1), snap(y, 1)];
+    const point = [near(x), near(y)];
     const before = kept[kept.length - 1];
     if (!before || before[0] !== point[0] || before[1] !== point[1]) kept.push(point);
   }

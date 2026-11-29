@@ -7,6 +7,7 @@ const LINE = 30;
 const board = document.getElementById("sketcher");
 const surface = document.getElementById("sketch-surface");
 const tidyButton = document.getElementById("sketch-tidy");
+const snapButton = document.getElementById("sketch-snap");
 const SVG = "http://www.w3.org/2000/svg";
 
 let rough;          // rough.js, once the board has been opened
@@ -56,7 +57,7 @@ picture.addEventListener("pointermove", (event) => {
 });
 const lift = () => {
   if (!drawing) return;
-  const item = recognise(drawing, tidyButton.getAttribute("aria-pressed") === "true");
+  const item = recognise(drawing, tidyButton.getAttribute("aria-pressed") === "true", snapButton.getAttribute("aria-pressed") === "true");
   drawing = undefined;
   if (item) items.push(item);
   size();
@@ -65,7 +66,7 @@ const lift = () => {
 picture.addEventListener("pointerup", lift);
 picture.addEventListener("pointercancel", lift);
 
-tidyButton.addEventListener("click", () => tidyButton.setAttribute("aria-pressed", tidyButton.getAttribute("aria-pressed") !== "true"));
+for (const button of [tidyButton, snapButton]) button.addEventListener("click", () => button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") !== "true"));
 document.getElementById("sketch-undo").addEventListener("click", () => { items.pop(); show(); });
 document.getElementById("sketch-clear").addEventListener("click", () => { items = []; show(); });
 document.getElementById("sketch-cancel").addEventListener("click", () => board.close());
