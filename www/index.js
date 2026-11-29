@@ -415,17 +415,32 @@ let iconWanted; // the emoji the tab's icon is to be, if any
 /** An emoji as a picture for the tab. */
 function emojiIcon(emoji) {
     if (!emojiIcons.has(emoji)) {
-        const size = 64;
+        // Drawn with room to spare, then cut out by where its ink is: fonts
+        // differ in where they say an emoji is.
+        const [size, room] = [64, 160];
+        const sketch = document.createElement('canvas');
+        sketch.width = sketch.height = room;
+        const pen = sketch.getContext('2d', { willReadFrequently: true });
+        pen.font = `${size}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
+        pen.textAlign = 'center';
+        pen.textBaseline = 'middle';
+        pen.fillText(emoji, room / 2, room / 2);
+        const { data } = pen.getImageData(0, 0, room, room);
+        let [left, top, right, bottom] = [room, room, -1, -1];
+        for (let y = 0; y < room; y++) {
+            for (let x = 0; x < room; x++) {
+                if (data[4 * (y * room + x) + 3] < 16) continue;
+                [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
+            }
+        }
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = size;
-        const context = canvas.getContext('2d');
-        context.font = `${size * 0.85}px OpenMoji, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-        context.textBaseline = 'alphabetic';
-        // in the middle, by where its ink is and not by its line
-        const ink = context.measureText(emoji);
-        const x = (size - (ink.actualBoundingBoxRight - ink.actualBoundingBoxLeft)) / 2;
-        const y = (size + ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2;
-        context.fillText(emoji, x, y);
+        if (right >= left) {
+            const [width, height] = [right - left + 1, bottom - top + 1];
+            const scale = (size - 2) / Math.max(width, height);
+            canvas.getContext('2d').drawImage(sketch, left, top, width, height,
+                (size - width * scale) / 2, (size - height * scale) / 2, width * scale, height * scale);
+        }
         emojiIcons.set(emoji, canvas.toDataURL('image/png'));
     }
     return emojiIcons.get(emoji);
@@ -451,7 +466,7 @@ function showTitle(markdown) {
     }
     // Drawn once the notebook's own emoji are there (or cannot be had).
     const draw = () => { if (iconWanted === emoji) showIcon(emojiIcon(emoji)); };
-    (document.fonts?.load('54px OpenMoji', emoji) ?? Promise.resolve()).then(draw, draw);
+    (document.fonts?.load('54px "Noto Color Emoji"', emoji) ?? Promise.resolve()).then(draw, draw);
 }
 
 async function showPage() {

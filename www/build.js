@@ -23,9 +23,6 @@ async function build() {
   // The hand that code is written in.
   for (const font of ["ComicMono.ttf", "ComicMono-Bold.ttf"]) copy(path.join("node_modules", "comic-mono", font), path.join("fonts", font));
 
-  // The emoji of the notebook.
-  copy(path.join("openmoji", "OpenMoji-color-glyf_colr_0.woff2"), path.join("openmoji", "OpenMoji-color-glyf_colr_0.woff2"));
-
   // What typeset math needs besides its script: a style sheet and its fonts
   // (the compact format only; every current browser reads it).
   copy(path.join("node_modules", "katex", "dist", "katex.min.css"), path.join("katex", "katex.min.css"));

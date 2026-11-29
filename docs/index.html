@@ -22,20 +22,12 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handlee&display=swap">
+    <!-- The handwriting, and the emoji: the same on every device (Noto Color
+         Emoji), in pieces that are only fetched by a page that uses them. -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handlee&family=Noto+Color+Emoji&display=swap">
 
     <style>
         @font-face { font-family: 'Comic Mono'; font-weight: normal; font-display: swap; src: url(./fonts/ComicMono.ttf) format('truetype'); }
-        /* Emoji are drawn the same on every device, in a hand closer to the
-           notebook's than the device's own: OpenMoji. Only for emoji (not
-           the digits and signs an emoji font also carries), and only
-           fetched by a page that has one. */
-        @font-face {
-            font-family: 'OpenMoji';
-            font-display: swap;
-            src: url(./openmoji/OpenMoji-color-glyf_colr_0.woff2) format('woff2');
-            unicode-range: U+200D, U+20E3, U+FE0F, U+2139, U+2194-2199, U+21A9-21AA, U+231A-23FF, U+24C2, U+25AA-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297, U+3299, U+1F000-1FAFF, U+E0020-E007F;
-        }
         @font-face { font-family: 'Comic Mono'; font-weight: bold; font-display: swap; src: url(./fonts/ComicMono-Bold.ttf) format('truetype'); }
 
         :root {
@@ -58,7 +50,7 @@
             --shadow: rgba(20, 30, 45, .14);
             --ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
             /* code: a monospaced hand, so that it still lines up */
-            --mono: 'Comic Mono', 'OpenMoji', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+            --mono: 'Comic Mono', 'Noto Color Emoji', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
             color-scheme: light dark;
         }
         @media (prefers-color-scheme: dark) {
@@ -275,7 +267,7 @@
             padding: var(--shift-text, 9px) max(20px, env(safe-area-inset-right)) calc(4 * var(--line)) max(20px, env(safe-area-inset-left));
             outline: 0;
             color: var(--ink);
-            font: 400 var(--text)/var(--line) 'Handlee', 'OpenMoji', 'Comic Sans MS', cursive;
+            font: 400 var(--text)/var(--line) 'Handlee', 'Noto Color Emoji', 'Comic Sans MS', cursive;
             overflow-wrap: break-word;
             -webkit-font-variant-ligatures: none;
             font-variant-ligatures: none;
@@ -509,7 +501,7 @@
         .reading .diagram svg { display: block; flex: none; margin: auto; max-width: 100%; height: auto; overflow: visible; }
         /* its title is writing like any other, on the rules */
         .reading .diagram figcaption { flex: none; max-width: 100%; text-align: center; }
-        .reading .diagram svg text, .reading .diagram svg tspan { font-family: 'Handlee', 'OpenMoji', 'Comic Sans MS', cursive; }
+        .reading .diagram svg text, .reading .diagram svg tspan { font-family: 'Handlee', 'Noto Color Emoji', 'Comic Sans MS', cursive; }
         /* a label on a line hides the line behind it */
         .reading .diagram .edgeLabel rect.background, .reading .diagram .labelBkg { fill: var(--paper) !important; stroke: none !important; opacity: 1 !important; }
         .reading hr {
@@ -757,6 +749,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-X2FVCWMG.js"></script>
+    <script type="module" src="./index-XZGPOSRV.js"></script>
 </body>
 </html>
