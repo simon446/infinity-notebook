@@ -312,6 +312,9 @@ export class Page {
      * The page's formulas, each once: a letter (d: on lines of its own,
      * i: in a line) and then the formula as written. Each is set by
      * paper/math and handed back with `give_formula`.
+     *
+     * What the page's program showed can have formulas too: once it has
+     * answered (`give_answer`), they are here as well, after the page's own.
      * @returns {string[]}
      */
     formulas() {
