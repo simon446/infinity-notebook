@@ -200,7 +200,7 @@ impl<'a> Layout<'a> {
                 }
                 None => self.code(text, width),
             },
-            Block::Code { text, .. } => self.code(text, width),
+            Block::Code { language, text } => self.code_in(text, width, language),
             Block::Math(source) => self.code(source, width),
             Block::Quote { kind, blocks } => {
                 let inset = 16.0;
@@ -585,27 +585,38 @@ impl<'a> Layout<'a> {
     /// Code, on squared paper: three characters to a square, a row for each
     /// of its lines (one too long goes on in the next row, a square in).
     fn code(&self, text: &str, width: f64) -> Vec<Row> {
+        self.code_in(text, width, "")
+    }
+
+    /// The same, coloured as code in `language` is (colour.rs), if that is a language that is known.
+    fn code_in(&self, text: &str, width: f64, language: &str) -> Vec<Row> {
         let squares = ((width - 1.0) / LINE).floor().max(4.0);
         let room = (squares * 3.0) as usize;
         let mut rows = Vec::new();
-        for line in text.trim_end_matches('\n').split('\n') {
+        let text = text.trim_end_matches('\n');
+        let inks = crate::colour::of(text, language);
+        // (where in the whole block the line being written starts)
+        let mut before = 0;
+        for line in text.split('\n') {
             // What is in each cell: a character, or an emoji, which takes two.
             let characters: Vec<char> = line.chars().map(|character| if character == '\t' { ' ' } else { character }).collect();
-            let mut cells: Vec<(char, Option<String>)> = Vec::new();
+            let mut cells: Vec<(char, Option<String>, Ink)> = Vec::new();
             let mut index = 0;
             while index < characters.len() {
+                let ink = inks.get(before + index).copied().unwrap_or(Ink::Ink);
                 match crate::emoji::at(&characters, index) {
                     Some((length, name)) => {
-                        cells.push(('\u{fffc}', Some(name)));
-                        cells.push(('\u{fffc}', None));
+                        cells.push(('\u{fffc}', Some(name), ink));
+                        cells.push(('\u{fffc}', None, ink));
                         index += length;
                     }
                     None => {
-                        cells.push((characters[index], None));
+                        cells.push((characters[index], None, ink));
                         index += 1;
                     }
                 }
             }
+            before += characters.len() + 1;
             let mut start = 0;
             loop {
                 let inset = if start == 0 { 0 } else { 3 };
@@ -644,11 +655,13 @@ impl<'a> Layout<'a> {
                         continue;
                     }
                     let (font, _) = self.fonts.pick(&CODE, cells[from].0);
+                    let colour = cells[from].2;
                     let mut to = from;
                     let mut glyphs = Vec::new();
                     while to < end && cells[to].0 != '\u{fffc}' {
                         let (other, glyph) = self.fonts.pick(&CODE, cells[to].0);
-                        if other != font {
+                        // (a run is of one font and one ink)
+                        if other != font || cells[to].2 != colour {
                             break;
                         }
                         glyphs.push(glyph);
@@ -659,7 +672,7 @@ impl<'a> Layout<'a> {
                         y: FOOT,
                         font,
                         size: CODE_SIZE,
-                        ink: Ink::Ink,
+                        ink: colour,
                         bold: false,
                         slant: false,
                         pitch: Some(CELL),
@@ -700,7 +713,7 @@ impl<'a> Layout<'a> {
         self.ran.set(index + 1);
         let mut parts: Vec<Vec<Row>> = Vec::new();
         if !hide {
-            parts.push(self.code(source, width));
+            parts.push(self.code_in(source, width, "python"));
         }
         if let Some(cell) = self.handed.answer.cells.get(index) {
             let controls: Vec<Row> = cell.controls.iter().map(|control| self.control(control)).collect();

@@ -15,6 +15,7 @@
 //! A `Page` is a page being read: it says what it needs made, takes what is
 //! handed back, and can then be laid out for a screen or written as a PDF.
 
+pub mod colour;
 pub mod diagram;
 pub mod doc;
 pub mod draw;

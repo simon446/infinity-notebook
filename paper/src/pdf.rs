@@ -57,6 +57,64 @@ struct Used {
     glyphs: BTreeMap<u16, char>,
 }
 
+/// A font as it goes into the file: only the glyphs the page uses (the
+/// rest of the font left out), and where each of those now is.
+struct Kept {
+    file: Vec<u8>,
+    name: String,
+    places: BTreeMap<u16, u16>,
+}
+
+impl Kept {
+    fn of(font: Font, used: &Used) -> Kept {
+        // (the glyph for "no such character" is always kept, first, as fonts have it)
+        let mut glyphs: Vec<u16> = vec![0];
+        glyphs.extend(used.glyphs.keys().copied().filter(|glyph| *glyph != 0));
+        let remapper = subsetter::GlyphRemapper::new_from_glyphs_sorted(&glyphs);
+        match subsetter::subset(font.data(), 0, &remapper) {
+            Ok(file) => {
+                // A font cut down is named with six letters in front, by which cuts differ:
+                // here made from which glyphs were kept, so the same cut has the same name.
+                let mut sum: u64 = 0xcbf29ce484222325;
+                for glyph in &glyphs {
+                    for byte in glyph.to_be_bytes() {
+                        sum = (sum ^ byte as u64).wrapping_mul(0x100000001b3);
+                    }
+                }
+                let tag: String = (0..6).map(|index| (b'A' + ((sum >> (index * 8)) % 26) as u8) as char).collect();
+                Kept { file, name: format!("{tag}+{}", font.name()), places: glyphs.iter().filter_map(|glyph| remapper.get(*glyph).map(|place| (*glyph, place))).collect() }
+            }
+            // (a font that cannot be cut down goes in whole, its glyphs where they were)
+            Err(_) => Kept { file: font.data().to_vec(), name: font.name(), places: glyphs.iter().map(|glyph| (*glyph, *glyph)).collect() },
+        }
+    }
+
+    fn place(&self, glyph: u16) -> u16 {
+        self.places.get(&glyph).copied().unwrap_or(0)
+    }
+}
+
+/// The marks of each sheet, each at its place on the sheet: the rules of
+/// the paper, and on them the rows that go on it.
+pub fn sheet_items(rows: &[Row]) -> Vec<Vec<Item>> {
+    sheets(rows)
+        .iter()
+        .map(|sheet| {
+            let mut items: Vec<Item> = (0..LINES)
+                .map(|line| {
+                    let y = TOP + (line + 1) as f64 * LINE - 0.5;
+                    Item::Line { x1: LEFT - 20.0, y1: y, x2: LEFT + COLUMN + 20.0, y2: y, width: 1.0, ink: crate::draw::Ink::Rule }
+                })
+                .collect();
+            for (index, line) in sheet {
+                let (left, top) = (LEFT, TOP + LINE + *line as f64 * LINE);
+                items.extend(rows[*index].items.iter().map(|item| item.clone().moved(left, top)));
+            }
+            items
+        })
+        .collect()
+}
+
 fn number(value: f64) -> String {
     // (hundredths: finer than anything printed, and the same digits everywhere)
     let hundredths = (value * 100.0).round() as i64;
@@ -94,25 +152,31 @@ fn text(value: &str) -> String {
 /// `pictures` are the emoji a page has, each as the PNG file it is (www/emoji).
 pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     let mut shown: BTreeMap<String, usize> = BTreeMap::new();
-    let sheets = sheets(rows);
+    let pages = sheet_items(rows);
+    // What of each font the page uses: only that goes into the file. A glyph
+    // is then known by its place among those kept, not by its place in the
+    // whole font.
     let mut used: BTreeMap<Font, Used> = BTreeMap::new();
+    for item in pages.iter().flatten() {
+        if let Item::Glyphs { font, glyphs, text, .. } = item {
+            let entry = used.entry(*font).or_insert_with(|| Used { glyphs: BTreeMap::new() });
+            for (glyph, character) in glyphs.iter().zip(text.chars()) {
+                entry.glyphs.entry(*glyph).or_insert(character);
+            }
+        }
+    }
+    let kept: BTreeMap<Font, Kept> = used.iter().map(|(font, entry)| (*font, Kept::of(*font, entry))).collect();
     let mut contents: Vec<String> = Vec::new();
     let mut links: Vec<Vec<(f64, f64, f64, f64, String)>> = Vec::new();
 
-    for sheet in &sheets {
+    for page in &pages {
         let mut out = String::new();
         let mut here = Vec::new();
         // The page's measure, from the top left: a PDF's own is from the bottom, in points.
         writeln!(out, "0.75 0 0 -0.75 0 {} cm", number(SHEET_TALL * 0.75)).unwrap();
-        writeln!(out, "{} RG 1 w", colour(theme.rule)).unwrap();
-        for line in 0..LINES {
-            let y = TOP + (line + 1) as f64 * LINE - 0.5;
-            writeln!(out, "{} {} m {} {} l S", number(LEFT - 20.0), number(y), number(LEFT + COLUMN + 20.0), number(y)).unwrap();
-        }
-        for (index, line) in sheet {
-            let (left, top) = (LEFT, TOP + LINE + *line as f64 * LINE);
-            for item in &rows[*index].items {
-                match item.clone().moved(left, top) {
+        {
+            for item in page {
+                match item.clone() {
                     Item::Line { x1, y1, x2, y2, width, ink } => {
                         writeln!(out, "{} RG {} w {} {} m {} {} l S", colour(theme.colour(ink)), number(width), number(x1), number(y1), number(x2), number(y2)).unwrap();
                     }
@@ -158,10 +222,7 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
                         }
                     }
                     Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, .. } => {
-                        let entry = used.entry(font).or_insert_with(|| Used { glyphs: BTreeMap::new() });
-                        for (glyph, character) in glyphs.iter().zip(text.chars()) {
-                            entry.glyphs.entry(*glyph).or_insert(character);
-                        }
+                        let _ = &text;
                         write!(out, "BT /F{} {} Tf {} rg ", font.index(), number(size), colour(theme.colour(ink))).unwrap();
                         if bold {
                             write!(out, "2 Tr {} RG {} w ", colour(theme.colour(ink)), number(size * 0.035)).unwrap();
@@ -173,7 +234,7 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
                         }
                         write!(out, "1 0 {} -1 {} {} Tm <", if slant { "0.2" } else { "0" }, number(x), number(y)).unwrap();
                         for glyph in &glyphs {
-                            write!(out, "{glyph:04X}").unwrap();
+                            write!(out, "{:04X}", kept[&font].place(*glyph)).unwrap();
                         }
                         out.push_str("> Tj");
                         if pitch.is_some() {
@@ -215,13 +276,14 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
     for (font, entry) in &used {
         let face = fonts.face(*font);
         let scale = 1000.0 / face.units_per_em() as f64;
-        let program = object(&mut file, &stream(&format!("/Length1 {} ", font.data().len()), font.data()));
+        let keep = &kept[font];
+        let program = object(&mut file, &stream(&format!("/Length1 {} ", keep.file.len()), &keep.file));
         let bounds = face.global_bounding_box();
         let descriptor = object(
             &mut file,
             format!(
                 "<< /Type /FontDescriptor /FontName /{} /Flags 4 /FontBBox [{} {} {} {}] /ItalicAngle 0 /Ascent {} /Descent {} /CapHeight {} /StemV 80 /FontFile2 {program} 0 R >>",
-                font.name(),
+                keep.name,
                 number(bounds.x_min as f64 * scale),
                 number(bounds.y_min as f64 * scale),
                 number(bounds.x_max as f64 * scale),
@@ -234,13 +296,13 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
         );
         let mut widths = String::new();
         for glyph in entry.glyphs.keys() {
-            write!(widths, "{glyph} [{}] ", number(face.glyph_hor_advance(GlyphId(*glyph)).unwrap_or(0) as f64 * scale)).unwrap();
+            write!(widths, "{} [{}] ", keep.place(*glyph), number(face.glyph_hor_advance(GlyphId(*glyph)).unwrap_or(0) as f64 * scale)).unwrap();
         }
         let descendant = object(
             &mut file,
             format!(
                 "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descriptor} 0 R /CIDToGIDMap /Identity /DW 0 /W [{}] >>",
-                font.name(),
+                keep.name,
                 widths.trim_end()
             )
             .as_bytes(),
@@ -251,7 +313,7 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
         for chunk in pairs.chunks(100) {
             writeln!(map, "{} beginbfchar", chunk.len()).unwrap();
             for (glyph, character) in chunk {
-                write!(map, "<{glyph:04X}> <").unwrap();
+                write!(map, "<{:04X}> <", keep.place(**glyph)).unwrap();
                 let mut units = [0u16; 2];
                 for unit in character.encode_utf16(&mut units) {
                     write!(map, "{unit:04X}").unwrap();
@@ -264,7 +326,7 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
         let unicode = object(&mut file, &stream("", map.as_bytes()));
         let id = object(
             &mut file,
-            format!("<< /Type /Font /Subtype /Type0 /BaseFont /{} /Encoding /Identity-H /DescendantFonts [{descendant} 0 R] /ToUnicode {unicode} 0 R >>", font.name()).as_bytes(),
+            format!("<< /Type /Font /Subtype /Type0 /BaseFont /{} /Encoding /Identity-H /DescendantFonts [{descendant} 0 R] /ToUnicode {unicode} 0 R >>", keep.name).as_bytes(),
         );
         font_ids.insert(*font, id);
     }

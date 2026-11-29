@@ -31,6 +31,11 @@ pub enum Ink {
     /// what has gone wrong
     Wrong,
     Rgb(u8, u8, u8),
+    // (new inks go here, at the end: the ones above are then written out as they were, and a module built before still reads)
+    /// in code: a string, what was added
+    Green,
+    /// in code: a name being given, a kind of thing
+    Brown,
 }
 
 /// A step of an outline.

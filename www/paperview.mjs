@@ -19,7 +19,7 @@ const SVG = "http://www.w3.org/2000/svg";
 const LINE = 30;
 // The page's own colours, by the names the paper gives them; a mark may
 // also be in a colour of its own (#rrggbb).
-const INKS = { ink: "var(--ink)", faded: "var(--faded-ink)", rule: "var(--rule)", accent: "var(--accent)", paper: "var(--paper)", worked: "var(--code-blue)", wrong: "var(--code-red)" };
+const INKS = { ink: "var(--ink)", faded: "var(--faded-ink)", rule: "var(--rule)", accent: "var(--accent)", paper: "var(--paper)", worked: "var(--code-blue)", wrong: "var(--code-red)", green: "var(--code-green)", brown: "var(--code-brown)" };
 const colour = (ink) => INKS[ink] ?? ink;
 // The fonts, as the paper numbers them: the very files it measures, each
 // fetched when something is first written in it.

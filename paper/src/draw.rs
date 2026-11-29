@@ -19,6 +19,8 @@ pub struct Theme {
     pub paper: Color,
     pub worked: Color,
     pub wrong: Color,
+    pub green: Color,
+    pub brown: Color,
 }
 
 impl Theme {
@@ -30,6 +32,8 @@ impl Theme {
         paper: Color(255, 255, 255),
         worked: Color(0x1c, 0x4a, 0x6e),
         wrong: Color(0x8f, 0x23, 0x14),
+        green: Color(0x2f, 0x5a, 0x22),
+        brown: Color(0x6b, 0x43, 0x0f),
     };
 
     pub fn colour(&self, ink: Ink) -> Color {
@@ -41,6 +45,8 @@ impl Theme {
             Ink::Paper => self.paper,
             Ink::Worked => self.worked,
             Ink::Wrong => self.wrong,
+            Ink::Green => self.green,
+            Ink::Brown => self.brown,
             Ink::Rgb(red, green, blue) => Color(red, green, blue),
         }
     }

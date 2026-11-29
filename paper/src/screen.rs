@@ -46,6 +46,8 @@ fn ink(ink: Ink) -> String {
         Ink::Paper => "paper".into(),
         Ink::Worked => "worked".into(),
         Ink::Wrong => "wrong".into(),
+        Ink::Green => "green".into(),
+        Ink::Brown => "brown".into(),
         Ink::Rgb(red, green, blue) => format!("#{red:02x}{green:02x}{blue:02x}"),
     }
 }
