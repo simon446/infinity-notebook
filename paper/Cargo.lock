@@ -849,8 +849,6 @@ dependencies = [
 [[package]]
 name = "merman-render"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb626fa6363caa109dd459e48e0f1b9df495be762248a8cf4aafd0b9366f9b73"
 dependencies = [
  "base64",
  "cssparser",

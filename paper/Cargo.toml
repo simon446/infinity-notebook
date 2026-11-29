@@ -33,3 +33,7 @@ lto = true
 codegen-units = 1
 
 [workspace]
+
+# (merman's drawing, kept in vendor/ with the notebook's changes: see its README)
+[patch.crates-io]
+merman-render = { path = "vendor/merman-render" }
