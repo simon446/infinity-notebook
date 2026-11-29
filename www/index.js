@@ -410,6 +410,8 @@ const NOTEBOOK_ICON = new URL('./favicon.ico', document.baseURI).href;
 // An emoji, with what may be joined to it: a skin tone, another emoji, a flag's second letter.
 const EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*|[\u{1F1E6}-\u{1F1FF}]{2})/u;
 const emojiIcons = new Map();
+// The notebook's own emoji, where the browser can draw that kind of font (index.html).
+const OWN_EMOJI = window.CSS?.supports?.('font-tech(color-COLRv1)') ?? false;
 let iconWanted; // the emoji the tab's icon is to be, if any
 
 /** An emoji as a picture for the tab. */
@@ -421,7 +423,7 @@ function emojiIcon(emoji) {
         const sketch = document.createElement('canvas');
         sketch.width = sketch.height = room;
         const pen = sketch.getContext('2d', { willReadFrequently: true });
-        pen.font = `${size}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
+        pen.font = `${size}px ${OWN_EMOJI ? '"Noto Color Emoji", ' : ''}"Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
         pen.textAlign = 'center';
         pen.textBaseline = 'middle';
         pen.fillText(emoji, room / 2, room / 2);
@@ -466,7 +468,7 @@ function showTitle(markdown) {
     }
     // Drawn once the notebook's own emoji are there (or cannot be had).
     const draw = () => { if (iconWanted === emoji) showIcon(emojiIcon(emoji)); };
-    (document.fonts?.load('54px "Noto Color Emoji"', emoji) ?? Promise.resolve()).then(draw, draw);
+    ((OWN_EMOJI && document.fonts?.load('54px "Noto Color Emoji"', emoji)) || Promise.resolve()).then(draw, draw);
 }
 
 async function showPage() {
