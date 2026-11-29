@@ -133,3 +133,57 @@ fn remembered_text_changes_nothing() {
     assert_eq!(encode(&model, TOKENS), page);
     assert_eq!(decode(&model, &page), TOKENS);
 }
+
+/// With a window, a token looks back at the start marker and its latest
+/// positions only. Coder and decoder forget alike, so a text still reads
+/// back; going back in a text (as when it is edited) gives what reading it
+/// afresh gives; and what is forgotten does change the numbers.
+#[test]
+fn a_text_longer_than_the_window_reads_back() {
+    let model = load_model();
+    let window = 16;
+    let code_of = |context: &mut Context, tokens: &[u32]| {
+        let mut encoder = Encoder::new(EOS);
+        for &token in tokens {
+            encoder.push(context.logits(), token);
+            context.feed(token);
+        }
+        encoder.finish(context.logits())
+    };
+    let start = |model: &Rc<Model>| {
+        let mut context = Context::looking_back(Rc::clone(model), window);
+        context.feed(EOS);
+        context
+    };
+
+    let code = code_of(&mut start(&model), TOKENS);
+    assert_ne!(code.to_str_radix(10), CODE, "the window forgets nothing");
+
+    let mut context = start(&model);
+    let mut decoder = Decoder::new(&code, EOS);
+    let mut tokens = vec![];
+    while !decoder.exhausted() {
+        let token = decoder.next(context.logits());
+        if token < SPECIAL_TOKENS {
+            break;
+        }
+        tokens.push(token);
+        context.feed(token);
+    }
+    assert_eq!(tokens, TOKENS);
+
+    // Back to after 40 tokens (as lib.rs rewinds), and on with the same text.
+    context.truncate(40);
+    context.feed(TOKENS[39]);
+    let mut encoder = Encoder::new(EOS);
+    let mut fresh = start(&model);
+    for &token in &TOKENS[..40] {
+        encoder.push(fresh.logits(), token);
+        fresh.feed(token);
+    }
+    for &token in &TOKENS[40..] {
+        encoder.push(context.logits(), token);
+        context.feed(token);
+    }
+    assert_eq!(encoder.finish(context.logits()), code);
+}

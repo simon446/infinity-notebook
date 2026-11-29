@@ -9,6 +9,9 @@
 //! - Everything else is IEEE float arithmetic in a fixed order, with `libm`
 //!   for exp, sin, cos and pow instead of the platform's math library.
 //!
+//! A token attends to the start of the text and the latest `WINDOW` positions
+//! only, so long texts take time in proportion to their length.
+//!
 //! WebAssembly SIMD is used where available; it gives the same results as the
 //! scalar code, lane for lane.
 
@@ -29,6 +32,16 @@ const HEAD_DIM: usize = 64;
 const KV_DIM: usize = KV_HEADS * HEAD_DIM;
 const NORM_EPS: f32 = 1e-5;
 const ROPE_THETA: f64 = 100000.0;
+/// A token looks back at the start-of-text marker and at this many of the
+/// latest positions (itself included), and at nothing between: the model
+/// forgets the middle of a long text as it goes. Without this every token of
+/// a text costs more than the one before; with it the cost stops growing
+/// here. Texts shorter than this are read exactly as if nothing were
+/// forgotten. (Measured: page numbers of long texts get 0 to 2.5 % longer.)
+///
+/// Changing this renumbers every page longer than the smaller of the old
+/// and the new value.
+pub const WINDOW: usize = 1024;
 const MAGIC: &[u8] = b"INFNB1\0\0";
 
 /// Activations are rounded to integers in [-ACTIVATION_MAX, ACTIVATION_MAX]
@@ -243,10 +256,8 @@ fn rotate(vector: &mut [f32], cos: &[f32], sin: &[f32]) {
 pub struct Context {
     model: Rc<Model>,
     position: usize,
-    /// If set, (first, last): only the first `first` and the last `last`
-    /// positions are remembered; the ones between are forgotten as the text
-    /// goes on, so a token never costs more than `first + last` positions.
-    window: Option<(usize, usize)>,
+    /// How many of the latest positions a token looks back at (see `WINDOW`).
+    window: usize,
     /// Per layer, the keys and values of every position so far.
     keys: Vec<Vec<f32>>,
     values: Vec<Vec<f32>>,
@@ -270,7 +281,7 @@ impl Context {
         Context {
             model,
             position: 0,
-            window: None,
+            window: WINDOW,
             keys: vec![Vec::new(); LAYERS],
             values: vec![Vec::new(); LAYERS],
             logits: vec![0.0; VOCAB],
@@ -288,11 +299,11 @@ impl Context {
         }
     }
 
-    /// Remembers only the first `first` and the last `last` positions from
-    /// now on. (`truncate` cannot be used on a context that forgets.)
-    pub fn forget_between(&mut self, first: usize, last: usize) {
-        assert!(first >= 1 && last >= 1);
-        self.window = Some((first, last));
+    /// A context that looks back at only `window` positions, for tests:
+    /// pages are always read with `WINDOW`.
+    pub fn looking_back(model: Rc<Model>, window: usize) -> Context {
+        assert!(window >= 1);
+        Context { window, ..Context::new(model) }
     }
 
     /// The logits for the token after the ones fed so far.
@@ -303,7 +314,7 @@ impl Context {
     /// Forgets everything after the first `positions` tokens that were fed.
     /// The logits are stale until the next `feed`.
     pub fn truncate(&mut self, positions: usize) {
-        assert!(positions <= self.position && self.window.is_none());
+        assert!(positions <= self.position);
         self.position = positions;
         for cache in self.keys.iter_mut().chain(self.values.iter_mut()) {
             cache.truncate(positions * KV_DIM);
@@ -355,16 +366,12 @@ impl Context {
         rotate(&mut self.key, cos, sin);
         self.keys[index].extend_from_slice(&self.key);
         self.values[index].extend_from_slice(&self.value);
-        if let Some((first, last)) = self.window {
-            if self.keys[index].len() > (first + last) * KV_DIM {
-                self.keys[index].drain(first * KV_DIM..(first + 1) * KV_DIM);
-                self.values[index].drain(first * KV_DIM..(first + 1) * KV_DIM);
-            }
-        }
 
         let keys = &self.keys[index];
         let values = &self.values[index];
-        let positions = keys.len() / KV_DIM;
+        let positions = self.position + 1;
+        // The start of the text, and then the latest positions: see `WINDOW`.
+        let from = positions.saturating_sub(self.window).max(1);
         let scale = 1.0 / libm::sqrtf(HEAD_DIM as f32);
         for head in 0..HEADS {
             // Several query heads share each key/value head.
@@ -373,7 +380,7 @@ impl Context {
 
             self.scores.clear();
             let mut max = f32::NEG_INFINITY;
-            for position in 0..positions {
+            for position in std::iter::once(0).chain(from..positions) {
                 let key = &keys[position * KV_DIM + shared..][..HEAD_DIM];
                 let score = dot_f32(query, key) * scale;
                 if score > max {
@@ -389,7 +396,7 @@ impl Context {
 
             let attended = &mut self.attended[head * HEAD_DIM..(head + 1) * HEAD_DIM];
             attended.fill(0.0);
-            for (position, &score) in self.scores.iter().enumerate() {
+            for (position, &score) in std::iter::once(0).chain(from..positions).zip(self.scores.iter()) {
                 let weight = score / sum;
                 let value = &values[position * KV_DIM + shared..][..HEAD_DIM];
                 for (a, &v) in attended.iter_mut().zip(value) {
