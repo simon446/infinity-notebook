@@ -45,6 +45,38 @@ export function layInSheets(reading) {
     snap(next);
     page = next;
   }
+  for (const sheet of paper.children) rule(sheet);
+}
+
+/**
+ * The rules of a leaf, and the squares of what is on it. On screen these
+ * are a background, repeated; a browser printing may draw a repeated
+ * background a little larger or smaller than it is (Safari does), and ten
+ * lines down the writing is no longer on the rules. So on a leaf every rule
+ * and every line of a square is a line of its own, exactly where it belongs.
+ */
+function rule(sheet) {
+  const lines = (parent, count, place) => {
+    const holder = document.createElement("div");
+    holder.className = "lines";
+    for (let index = 0; index < count; index++) place(holder.appendChild(document.createElement("i")), index);
+    parent.prepend(holder);
+    return holder;
+  };
+  for (const squared of sheet.querySelectorAll(".reading > pre, .sketch, .math.display.squared")) {
+    // (where the squares are on screen: what the background is on)
+    const ground = getComputedStyle(squared, "::before");
+    const [top, wide, tall] = [parseFloat(ground.top), parseFloat(ground.width), parseFloat(ground.height)];
+    if (!(wide > 0 && tall > 0)) continue;
+    const holder = lines(squared, Math.floor((wide - 1) / LINE) + 1, (line, index) => {
+      line.className = "down";
+      line.style.left = `${index * LINE}px`;
+    });
+    Object.assign(holder.style, { top: `${top}px`, height: `${tall}px` });
+  }
+  lines(sheet, Math.floor(sheet.clientHeight / LINE), (line, index) => {
+    line.style.top = `${(index + 1) * LINE - 1}px`;
+  });
 }
 
 /** The page as it was. */

@@ -951,8 +951,6 @@
             --code-blue: #1c4a6e;
             --code-brown: #6b430f;
             --measure: none;
-            /* (squares are drawn as a small picture: Safari prints a tall gradient as a striped band) */
-            --down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Cpath d='M0 0h1v30H0z' fill='%23b9c3d2'/%3E%3C/svg%3E");
             color-scheme: light;
         }
         html.paged body { background: #fff; }
@@ -992,19 +990,25 @@
         .leaf .math .katex .op-symbol.large-op.tall::after { --drawn: var(--sign); }
         .leaf pre .row::before { -webkit-mask: none; mask: none; background: var(--turn) 0 0 / var(--line) var(--line) repeat-y; }
 
-        /* The squares of code, math and sketches. */
+        /* The rules of a leaf, and the squares of code, math and sketches:
+           each a line of its own (paper.mjs), not a background repeated,
+           which a browser may print at another size than it is. */
+        .leaf { position: relative; background: none; }
+        .leaf .lines { position: absolute; z-index: -1; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+        .leaf > .lines { z-index: 0; }
+        .leaf .lines i { position: absolute; left: 0; width: 100%; border-top: 1px solid var(--rule); }
+        .leaf .lines i.down { top: 0; width: 0; height: 100%; border-top: 0; border-left: 1px solid var(--rule); }
         .leaf .reading > pre { isolation: isolate; background: none; }
         .leaf .reading > pre::before {
             content: '';
             position: absolute;
-            z-index: -1;
+            visibility: hidden;
             left: 0;
             top: 0;
             width: 100%;
             height: calc(100% - var(--rise) - var(--tail));
-            background: var(--down) 0 0 / var(--line) var(--line);
         }
-        .leaf .sketch::before, .leaf .math.display.squared::before { background: var(--down) 0 0 / var(--line) var(--line); }
+        .leaf .sketch::before, .leaf .math.display.squared::before { visibility: hidden; }
 
         /* A leaf is as wide as it is: nothing runs on to the edge of a window. */
         .leaf .reading > pre, .leaf .sketch, .leaf .math.display.squared { width: auto; }
