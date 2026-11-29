@@ -1,3 +1,4 @@
+import { layInSheets, backFromSheets } from './paper.mjs';
 import initWasm, * as wasm from "./pkg/infinity_notebook.js";
 import { createEditor } from "./editor.mjs";
 import { qrCapacity, qrPieces, qrPng, qrSvg } from "./qr.mjs";
@@ -1129,7 +1130,19 @@ if (document.fonts) {
 }
 window.addEventListener('resize', setWritingOnRules);
 // What is printed is the page as it reads, also in the middle of editing.
-window.addEventListener('beforeprint', () => editor.render());
+// It is printed in sheets laid out here (paper.mjs), not cut up by the browser.
+function inSheets() {
+    editor.render();
+    layInSheets(document.getElementById('content'));
+}
+window.addEventListener('beforeprint', inSheets);
+window.addEventListener('afterprint', backFromSheets);
+document.getElementById('print').addEventListener('click', () => {
+    inSheets();
+    window.print();
+});
+// (should a browser not say when it is done printing: the first touch brings the page back)
+window.addEventListener('pointerdown', backFromSheets, true);
 window.addEventListener('hashchange', showPage);
 
 // Pages visited before open at once, from what was kept of them.
