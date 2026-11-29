@@ -1,13 +1,15 @@
 // The drawing board: where a sketch is drawn or changed (see sketch.mjs for
 // what a sketch is).
 
-import { UNIT, draw, linesOf, parse, recognise, strokePath, write } from "./sketch.mjs";
+import { UNIT, draw, linesOf, parse, recognise, strokePath, write, writingAt } from "./sketch.mjs";
 
 const LINE = 30;
 const board = document.getElementById("sketcher");
 const surface = document.getElementById("sketch-surface");
 const tidyButton = document.getElementById("sketch-tidy");
 const snapButton = document.getElementById("sketch-snap");
+const textButton = document.getElementById("sketch-text");
+const pressed = (button) => button.getAttribute("aria-pressed") === "true";
 const SVG = "http://www.w3.org/2000/svg";
 
 let rough;          // rough.js, once the board has been opened
@@ -43,9 +45,42 @@ const at = (event) => {
   return [event.clientX - box.left, event.clientY - box.top];
 };
 
+/** Opens a line to write on at `point`; what is written there becomes part of the sketch. */
+function writeAt(point) {
+  const [x, y] = writingAt(point, pressed(snapButton));
+  const line = document.createElement("input");
+  line.className = "sketch-words";
+  line.setAttribute("aria-label", "Words for the sketch");
+  line.style.left = `${x * UNIT}px`;
+  line.style.top = `${y * UNIT}px`;
+  surface.append(line);
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true;
+    const text = line.value.replace(/\s+/g, " ").trim();
+    line.remove();
+    if (keep && text !== "") items.push({ kind: "t", at: [x, y], text });
+    textButton.setAttribute("aria-pressed", "false");
+    size();
+    show();
+  };
+  line.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); finish(true); }
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(false); }
+  });
+  line.addEventListener("blur", () => finish(true));
+  // (after this tap is over, or the tap takes the cursor away again)
+  setTimeout(() => line.focus(), 0);
+}
+
 picture.addEventListener("pointerdown", (event) => {
   if (event.button > 0) return;
   event.preventDefault();
+  if (pressed(textButton)) {
+    writeAt(at(event));
+    return;
+  }
   picture.setPointerCapture(event.pointerId);
   drawing = [at(event)];
 });
@@ -57,7 +92,7 @@ picture.addEventListener("pointermove", (event) => {
 });
 const lift = () => {
   if (!drawing) return;
-  const item = recognise(drawing, tidyButton.getAttribute("aria-pressed") === "true", snapButton.getAttribute("aria-pressed") === "true");
+  const item = recognise(drawing, pressed(tidyButton), pressed(snapButton));
   drawing = undefined;
   if (item) items.push(item);
   size();
@@ -66,7 +101,7 @@ const lift = () => {
 picture.addEventListener("pointerup", lift);
 picture.addEventListener("pointercancel", lift);
 
-for (const button of [tidyButton, snapButton]) button.addEventListener("click", () => button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") !== "true"));
+for (const button of [tidyButton, snapButton, textButton]) button.addEventListener("click", () => button.setAttribute("aria-pressed", !pressed(button)));
 document.getElementById("sketch-undo").addEventListener("click", () => { items.pop(); show(); });
 document.getElementById("sketch-clear").addEventListener("click", () => { items = []; show(); });
 document.getElementById("sketch-cancel").addEventListener("click", () => board.close());
@@ -86,6 +121,7 @@ export async function openSketcher(text) {
   rough ??= (await import("roughjs")).default;
   items = parse(text);
   board.returnValue = "";
+  textButton.setAttribute("aria-pressed", "false");
   size();
   show();
   board.showModal();

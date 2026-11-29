@@ -13,6 +13,9 @@
 //                      they start, then each move from the point before
 //                      (a polygon is one that comes back to its start)
 //   s 10,10 2,3 4,1    a stroke drawn freehand, written the same way
+//   t 12 30 Some words  writing, in the hand of the page: where its first
+//                      letter stands (left, and the line it is written on),
+//                      then the words
 //
 // The shapes are stored as what they are and drawn unsteadily when shown,
 // which is both smaller and tidier than the points of a shape drawn by hand.
@@ -35,6 +38,12 @@ export function parse(text, growing = false) {
     // the last word of a line that is still being written may get longer
     if (last && !/\s$/.test(line)) words = words.slice(0, -1);
     const [kind, ...rest] = words;
+    if (kind === "t") {
+      // (the words may still be arriving: they are written as far as they have come)
+      const written = /^\s*t\s+(-?\d+)\s+(-?\d+)\s(.*)$/.exec(line);
+      if (written && written[3].trim() !== "") items.push({ kind, at: [Number(written[1]), Number(written[2])], text: written[3].trim() });
+      return;
+    }
     if (kind === "s" || kind === "p") {
       const moves = [];
       for (const pair of rest) {
@@ -58,6 +67,7 @@ export function parse(text, growing = false) {
 /** Writes a sketch as text. */
 export function write(items) {
   return items.map((item) => {
+    if (item.kind === "t") return `t ${item.at.join(" ")} ${item.text.replace(/\s+/g, " ").trim()}`;
     if (!item.points) return `${item.kind} ${item.at.join(" ")}`;
     const moves = item.points.map(([x, y], index) => (index === 0 ? `${x},${y}` : `${x - item.points[index - 1][0]},${y - item.points[index - 1][1]}`));
     return `${item.kind} ${moves.join(" ")}`;
@@ -68,7 +78,9 @@ export function write(items) {
 export function extent(items) {
   let [right, bottom] = [0, 0];
   for (const item of items) {
-    const corners = item.points ? item.points
+    // (how wide writing is can only be guessed here: about half its height for each letter)
+    const corners = item.kind === "t" ? [[item.at[0] + [...item.text].length * 2, item.at[1] + 1]]
+      : item.points ? item.points
       : item.kind === "r" ? [[item.at[0] + item.at[2], item.at[1] + item.at[3]]]
       : item.kind === "e" ? [[item.at[0] + item.at[2], item.at[1] + item.at[3]]]
       : [[item.at[0], item.at[1]], [item.at[2], item.at[3]]];
@@ -109,6 +121,14 @@ export function draw(picture, items, rough) {
   const nodes = items.map((item, index) => {
     const how = { seed: index + 1, roughness: 0.9, bowing: 1.2, stroke: "currentColor", strokeWidth: 1.3 };
     const at = item.points ? [] : item.at.map((value) => value * UNIT);
+    if (item.kind === "t") {
+      const words = document.createElementNS(SVG, "text");
+      words.setAttribute("x", at[0]);
+      words.setAttribute("y", at[1] - 1); // on the line, as the page's writing is
+      words.setAttribute("class", "words");
+      words.textContent = item.text;
+      return words;
+    }
     if (item.kind === "r") return pen.rectangle(at[0], at[1], at[2], at[3], how);
     if (item.kind === "e") return pen.ellipse(at[0], at[1], 2 * at[2], 2 * at[3], how);
     if (item.kind === "l") return pen.line(at[0], at[1], at[2], at[3], how);
@@ -269,6 +289,16 @@ export function recognise(points, tidy = true, onLines = true) {
     if (!before || before[0] !== point[0] || before[1] !== point[1]) kept.push(point);
   }
   return { kind: "s", points: kept };
+}
+
+/**
+ * Where writing put down at `point` (in pixels) goes. With `onLines` it
+ * stands on a rule of the paper, as the page's writing does, and starts at
+ * one of the cells that code is written in (a third of a square), so that
+ * it can stand a little inside a box.
+ */
+export function writingAt([x, y], onLines = true) {
+  return onLines ? [snap(x, 2), GRID * Math.round(y / (GRID * UNIT))] : [snap(x, 1), snap(y, 1)];
 }
 
 /** How many lines of the page a sketch takes. */
