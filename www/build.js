@@ -53,6 +53,14 @@ async function build() {
   for (const file of packageFiles) hash.update(fs.readFileSync(path.join(__dirname, "..", "pkg", file)));
   const packageFolder = `pkg-${hash.digest("hex").slice(0, 10)}`;
   for (const file of packageFiles) copy(path.join("..", "pkg", file), path.join(packageFolder, file));
+  // The same for the notebook's paper (../paper): what lays a page out and writes its PDF.
+  const paperFiles = ["infinity_paper.js", "infinity_paper_bg.wasm"];
+  const paperHash = crypto.createHash("sha256");
+  for (const file of paperFiles) paperHash.update(fs.readFileSync(path.join(__dirname, "..", "paper", "pkg", file)));
+  const paperFolder = `paper-${paperHash.digest("hex").slice(0, 10)}`;
+  for (const file of paperFiles) copy(path.join("..", "paper", "pkg", file), path.join(paperFolder, file));
+  // (the fonts it measures, for the screen to draw with)
+  copy("type", "type");
 
   // The page's script is split: the libraries for diagrams and coloured
   // code go in files of their own, fetched only by pages that need them.
@@ -75,6 +83,11 @@ async function build() {
         setup(build) {
           build.onResolve({ filter: /^\.\/pkg\// }, (args) => ({
             path: args.path.replace("./pkg/", `./${packageFolder}/`),
+            external: true,
+          }));
+          build.onResolve({ filter: /^\.\/paper-pkg\// }, (args) => ({
+            // (asked for by a chunk, which is a folder down)
+            path: args.path.replace("./paper-pkg/", `../${paperFolder}/`),
             external: true,
           }));
         },

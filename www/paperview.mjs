@@ -1,0 +1,68 @@
+// The page as the notebook's own paper lays it out (../paper, in Rust):
+// drawn here on the screen from the same marks its PDF is written from.
+//
+// Not yet what a page is read as: tried with ?paper in the address.
+
+import init, * as paper from "./paper-pkg/infinity_paper.js";
+
+const SVG = "http://www.w3.org/2000/svg";
+const LINE = 30;
+// (as the engine numbers them: font.rs, and the colours a mark is for)
+const FONTS = ["Paper Hand", "Paper Mono", "Paper Mono Bold", "Paper Relief", "Paper Relief Bold"];
+const COLOURS = ["var(--ink)", "var(--faded-ink)", "var(--rule)", "var(--accent)"];
+
+let loading;
+export const ready = () => (loading ??= init());
+
+const make = (name, attributes = {}) => {
+  const element = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+};
+
+/** Draws the page in `holder`, `width` wide. */
+export function draw(holder, markdown, width) {
+  const rows = JSON.parse(paper.lay(markdown, width));
+  const tall = rows.reduce((sum, [lines]) => sum + lines, 0) * LINE;
+  const picture = make("svg", { width, height: tall, viewBox: `0 0 ${width} ${tall}`, class: "paperview" });
+  let top = 0;
+  for (const [lines, items] of rows) {
+    const row = make("g", { transform: `translate(0 ${top})` });
+    for (const item of items) {
+      const [kind] = item;
+      if (kind === "g") {
+        const [, x, y, font, size, colour, bold, slant, text, places] = item;
+        const mark = make("text", {
+          "font-family": `'${FONTS[font]}'`,
+          "font-size": size,
+          fill: COLOURS[colour],
+          y: slant ? 0 : y,
+          x: places.map((place) => +(place + (slant ? 0 : x)).toFixed(2)).join(" "),
+        });
+        if (slant) mark.setAttribute("transform", `translate(${x} ${y}) skewX(-11.31)`);
+        if (bold) Object.entries({ stroke: COLOURS[colour], "stroke-width": size * 0.035 }).forEach(([key, value]) => mark.setAttribute(key, value));
+        mark.textContent = text;
+        row.append(mark);
+      } else if (kind === "l") {
+        const [, x1, y1, x2, y2, wide, colour] = item;
+        row.append(make("line", { x1, y1, x2, y2, stroke: COLOURS[colour], "stroke-width": wide }));
+      } else if (kind === "f") {
+        const [, x, y, wide, high, colour] = item;
+        row.append(make("rect", { x, y, width: wide, height: high, fill: COLOURS[colour] }));
+      } else if (kind === "a") {
+        const [, x, y, wide, high, to] = item;
+        const link = make("a", { href: to });
+        link.append(make("rect", { x, y, width: wide, height: high, fill: "transparent" }));
+        row.append(link);
+      }
+    }
+    picture.append(row);
+    top += lines * LINE;
+  }
+  holder.replaceChildren(picture);
+}
+
+/** The page as a PDF file: the same bytes every time. */
+export function pdf(markdown, title) {
+  return new Blob([paper.pdf(markdown, title)], { type: "application/pdf" });
+}

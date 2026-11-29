@@ -1160,3 +1160,29 @@ try {
     else sessionStorage.removeItem(TAB_DRAFT_KEY);
 } catch { /* no storage: nothing to go on with */ }
 showPage();
+
+// The notebook's own paper, tried: with ?paper in the address the page is
+// drawn as that lays it out, and the print button saves the PDF it writes.
+if (new URLSearchParams(location.search).has('paper')) {
+    import('./paperview.mjs').then(async (view) => {
+        await view.ready();
+        const holder = document.getElementById('paperview');
+        holder.hidden = false;
+        document.documentElement.classList.add('papered');
+        let drawn = null;
+        const draw = () => {
+            const markdown = editor.getMarkdown();
+            const width = Math.min(661, document.documentElement.clientWidth - 40);
+            if (drawn !== `${width} ${markdown}`) view.draw(holder, markdown, width);
+            drawn = `${width} ${markdown}`;
+        };
+        setInterval(draw, 200);
+        document.getElementById('print').addEventListener('click', (event) => {
+            event.stopImmediatePropagation();
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(view.pdf(editor.getMarkdown(), document.title));
+            link.download = `${document.title || 'page'}.pdf`;
+            link.click();
+        }, true);
+    });
+}

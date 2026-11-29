@@ -4,7 +4,7 @@
   "private": true,
   "description": "The Infinity Notebook web page",
   "scripts": {
-    "build": "wasm-pack build --target web .. && node build.js",
+    "build": "wasm-pack build --target web .. && wasm-pack build --target web ../paper && node build.js",
     "start": "npm run build && python3 -m http.server --directory dist 8080"
   },
   "dependencies": {

@@ -1,0 +1,82 @@
+//! The paper of the Infinity Notebook: a page's Markdown laid out on ruled
+//! sheets and written as a PDF, the same bytes wherever and whenever.
+
+pub mod doc;
+pub mod draw;
+pub mod font;
+pub mod layout;
+pub mod pdf;
+
+use wasm_bindgen::prelude::*;
+
+/// The page as a PDF.
+#[wasm_bindgen]
+pub fn pdf(markdown: &str, title: &str) -> Vec<u8> {
+    let fonts = font::Fonts::new();
+    let page = doc::read(markdown);
+    let theme = draw::Theme::PAPER;
+    let rows = layout::lay(&page, &fonts, theme, pdf::COLUMN);
+    pdf::write(&rows, &fonts, theme, title)
+}
+
+/// The page laid out for a screen `width` wide: its rows, and the marks on
+/// each, as JSON (www/paperview.mjs draws them). Colours are named by what
+/// they are for (0 ink, 1 faded, 2 rule, 3 accent): the screen has its own.
+#[wasm_bindgen]
+pub fn lay(markdown: &str, width: f64) -> String {
+    use draw::{Color, Item};
+    use std::fmt::Write as _;
+    let fonts = font::Fonts::new();
+    let page = doc::read(markdown);
+    let theme = draw::Theme { ink: Color(0, 0, 0), faded: Color(1, 1, 1), rule: Color(2, 2, 2), accent: Color(3, 3, 3) };
+    let rows = layout::lay(&page, &fonts, theme, width);
+    let n = |value: f64| -> String {
+        let hundredths = (value * 100.0).round() / 100.0;
+        format!("{hundredths}")
+    };
+    let quoted = |text: &str| -> String {
+        let mut out = String::from("\"");
+        for character in text.chars() {
+            match character {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                character if (character as u32) < 0x20 => write!(out, "\\u{:04x}", character as u32).unwrap(),
+                character => out.push(character),
+            }
+        }
+        out.push('"');
+        out
+    };
+    let mut out = String::from("[");
+    for (index, row) in rows.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        write!(out, "[{},[", row.lines).unwrap();
+        for (index, item) in row.items.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            match item {
+                Item::Glyphs { x, y, font, size, color, bold, slant, pitch, glyphs, text, .. } => {
+                    write!(out, "[\"g\",{},{},{},{},{},{},{},{},[", n(*x), n(*y), font.index(), n(*size), color.0, *bold as u8, *slant as u8, quoted(text)).unwrap();
+                    let mut at = 0.0;
+                    for (index, glyph) in glyphs.iter().enumerate() {
+                        if index > 0 {
+                            out.push(',');
+                        }
+                        out.push_str(&n(at));
+                        at += pitch.unwrap_or_else(|| fonts.advance(*font, *glyph) * size);
+                    }
+                    out.push_str("]]");
+                }
+                Item::Line { x1, y1, x2, y2, width, color } => write!(out, "[\"l\",{},{},{},{},{},{}]", n(*x1), n(*y1), n(*x2), n(*y2), n(*width), color.0).unwrap(),
+                Item::Fill { x, y, width, height, color } => write!(out, "[\"f\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), color.0).unwrap(),
+                Item::Link { x, y, width, height, to } => write!(out, "[\"a\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(to)).unwrap(),
+            }
+        }
+        out.push_str("]]");
+    }
+    out.push(']');
+    out
+}

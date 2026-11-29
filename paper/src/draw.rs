@@ -1,0 +1,59 @@
+//! What a page is, once laid out: marks, each at its place.
+
+use crate::font::Font;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Color(pub u8, pub u8, pub u8);
+
+/// The colours a page is written in (those of paper, or of a screen light or dark).
+#[derive(Clone, Copy, Debug)]
+pub struct Theme {
+    pub ink: Color,
+    pub faded: Color,
+    pub rule: Color,
+    pub accent: Color,
+}
+
+impl Theme {
+    pub const PAPER: Theme = Theme { ink: Color(0, 0, 0), faded: Color(0x44, 0x44, 0x44), rule: Color(0xb9, 0xc3, 0xd2), accent: Color(0, 0, 0) };
+}
+
+#[derive(Clone, Debug)]
+pub enum Item {
+    /// Glyphs of one font written from (x, y), y being the line they stand on.
+    Glyphs {
+        x: f64,
+        y: f64,
+        font: Font,
+        size: f64,
+        color: Color,
+        bold: bool,
+        slant: bool,
+        /// each glyph this far after the one before, whatever its own width (code, on its squares)
+        pitch: Option<f64>,
+        glyphs: Vec<u16>,
+        text: String,
+        width: f64,
+    },
+    Line { x1: f64, y1: f64, x2: f64, y2: f64, width: f64, color: Color },
+    Fill { x: f64, y: f64, width: f64, height: f64, color: Color },
+    Link { x: f64, y: f64, width: f64, height: f64, to: String },
+}
+
+impl Item {
+    pub fn moved(mut self, by_x: f64, by_y: f64) -> Item {
+        match &mut self {
+            Item::Glyphs { x, y, .. } | Item::Fill { x, y, .. } | Item::Link { x, y, .. } => {
+                *x += by_x;
+                *y += by_y;
+            }
+            Item::Line { x1, y1, x2, y2, .. } => {
+                *x1 += by_x;
+                *x2 += by_x;
+                *y1 += by_y;
+                *y2 += by_y;
+            }
+        }
+        self
+    }
+}
