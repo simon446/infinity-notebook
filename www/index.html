@@ -947,6 +947,8 @@
                 --code-blue: #1c4a6e;
                 --code-brown: #6b430f;
                 --measure: none;
+                --square: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Cpath d='M0 0h30v1H1v29H0z' fill='%23b9c3d2'/%3E%3C/svg%3E");
+                --down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Cpath d='M0 0h1v30H0z' fill='%23b9c3d2'/%3E%3C/svg%3E");
                 color-scheme: light;
             }
             body { background: none; }
@@ -989,21 +991,31 @@
             .reading > h2 { --own: var(--shift-h2, -2px); }
             .reading > h3 { --own: var(--shift-h3, -1px); }
             .reading > :is(h4, h5, h6) { --own: var(--shift-h4, 0px); }
-            /* Code: its squares, and the rules across them. On screen a
-               block of code is lifted to start on the rule above it; on
-               paper that would cut its first line off at the top of a new
-               sheet, so it stays where it is and its squares are drawn from
-               the rule up in the empty line above it. */
+            /* Code: its squares. Every line of code brings its own, from
+               the rule above it to the rule it is written on (a line is
+               never cut by the end of a sheet), drawn as a square of a
+               picture: Safari prints a tall gradient as a striped band. */
             .reading > pre {
                 width: auto;
+                isolation: isolate;
                 top: var(--shift-pre, 0px);
                 padding-top: 0;
                 margin-bottom: calc(-1 * var(--tail));
-                background-image: var(--rules), linear-gradient(to right, var(--rule) 1px, transparent 1px);
-                background-size: 100% var(--line), var(--line) calc(100% - var(--line) - var(--tail));
-                background-position: 0 calc(var(--line) - var(--rise)), 0 calc(var(--line) - var(--rise));
-                background-repeat: repeat, repeat-x;
+                background-image: none;
             }
+            .reading pre .row::after {
+                content: '';
+                position: absolute;
+                z-index: -1;
+                left: 0;
+                right: 0;
+                top: calc(-1 * var(--rise));
+                bottom: calc(var(--rise) - 1px);
+                background: var(--square) 0 0 / var(--line) var(--line);
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .reading .sketch::before, .reading .math.display.squared::before { background: var(--down) 0 0 / var(--line) var(--line); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .reading > hr { background-origin: padding-box; background-clip: padding-box; }
 
             /* What is drawn through a mask on screen (a browser may print
