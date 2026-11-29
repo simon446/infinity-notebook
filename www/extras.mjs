@@ -243,11 +243,11 @@ function inCells(piece) {
     const scripts = sign.nextElementSibling;
     if (!scripts?.classList.contains("msupsub")) continue;
     const limits = [...scripts.querySelectorAll(".vlist > span")].filter((limit) => limit.textContent.trim() !== "" && limit.querySelector(".mtight"));
-    limits.sort((one, other) => one.getBoundingClientRect().top - other.getBoundingClientRect().top);
-    // with one limit only, it is the lower one unless it stands above the middle of the sign
-    const middle = sign.getBoundingClientRect().top + sign.getBoundingClientRect().height / 2;
+    // (told apart by how KaTeX set them, not by looking: the page may be put away)
+    limits.sort((one, other) => parseFloat(one.style.top) - parseFloat(other.style.top));
+    const onlyLower = scripts.querySelector(".vlist-t2") !== null;
     limits.forEach((limit, index) => {
-      const upper = limits.length === 2 ? index === 0 : limit.getBoundingClientRect().bottom < middle;
+      const upper = limits.length === 2 ? index === 0 : !onlyLower;
       const written = document.createElement("span");
       written.className = `limit ${upper ? "upper" : "lower"}`;
       written.append(...(limit.querySelector(".mtight")?.childNodes ?? []));
@@ -327,13 +327,15 @@ function squareMath(root) {
     ink = box();
     // (the box counts the room KaTeX leaves around the writing, not only its ink)
     let [above, below] = [baseline - ink.top, ink.bottom - baseline];
-    if (fractions.length > 0) [above, below] = [Math.max(above, BAR_BELOW + MATH_SIZE), Math.max(below, LINE - BAR_BELOW + 4)];
+    // (a tall integral sign takes two lines as a fraction does)
+    const tall = fractions.length > 0 || (!table && written.querySelector(".tall") !== null);
+    if (tall) [above, below] = [Math.max(above, BAR_BELOW + MATH_SIZE), Math.max(below, LINE - BAR_BELOW + 4)];
     const shift = parseFloat(getComputedStyle(piece).getPropertyValue("--shift-text")) || 9;
     // Rule k is this far below the top of the block. Writing stands on a
     // rule; the line of a formula with a fraction in it is lower, so that
     // what is over the bar stands on the rule.
     const rule = (k) => k * LINE - shift - 1;
-    const low = fractions.length > 0 ? BAR_BELOW : 0;
+    const low = tall ? BAR_BELOW : 0;
     let line = 1;
     // (what reaches a little over the top rule, or under the bottom one, as
     // the limits of an integral do, has the empty line between blocks for it)
@@ -508,6 +510,9 @@ function draw(source) {
  * room between it and the drawing.
  */
 function place(figure, svg) {
+  // It is sized by looking at it, so not while the page is put away (for
+  // editing): it is then drawn when the page is next shown.
+  if (figure.getClientRects().length === 0) return;
   figure.innerHTML = svg;
   const picture = figure.querySelector("svg");
   if (!picture) return;
@@ -596,6 +601,18 @@ window.addEventListener("resize", () => {
 export function enhance(root) {
   if (!pages.has(root)) {
     pages.add(root);
+    // Much of this is done by measuring the page, which cannot be done
+    // while it is put away for editing, and has to be done again when its
+    // width changes: so, again whenever it is shown or resized.
+    let width = root.clientWidth;
+    new ResizeObserver(() => {
+      if (root.clientWidth === width) return;
+      width = root.clientWidth;
+      if (width === 0) return;
+      drawDiagrams(root);
+      for (const figure of root.querySelectorAll(".diagram.drawn")) figure.refit?.();
+      snap(root);
+    }).observe(root);
     root.addEventListener("click", followWithinPage);
     // a folded section that opens or closes changes the height of its block
     root.addEventListener("toggle", () => snap(root), true);
