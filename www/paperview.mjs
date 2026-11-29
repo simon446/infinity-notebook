@@ -125,6 +125,20 @@ async function answered(asked) {
   });
 }
 
+// Which sections that fold away the reader has opened (by the keys the
+// paper gives them). On a screen a section starts folded, as in any browser.
+const opened = new Set();
+// What the page last read was handed, kept so that the same page can be
+// read again at once, without waiting for anything: for printing, which
+// cannot wait.
+let last = null;
+
+function hand(page, { formulas, set, drawn, answer }) {
+  formulas.forEach((key, index) => set[index] && page.give_formula(key, set[index]));
+  drawn.forEach((bytes, index) => bytes && page.give_diagram(index, bytes));
+  if (answer) page.give_answer(answer);
+}
+
 /**
  * The page, read by the paper and handed all it needs: its formulas set,
  * its diagrams drawn, its program run. To be freed (page.free()) when done with.
@@ -139,9 +153,9 @@ export async function read(markdown) {
       makeAll("diagrams", diagrams, (maker, source) => maker.diagram(source)),
       asked ? answered(asked) : null,
     ]);
-    formulas.forEach((key, index) => set[index] && page.give_formula(key, set[index]));
-    diagrams.forEach((_, index) => drawn[index] && page.give_diagram(index, drawn[index]));
-    if (answer) page.give_answer(answer);
+    last = { markdown, formulas, set, drawn, answer };
+    hand(page, last);
+    page.unfold([...opened]);
     return page;
   } catch (problem) {
     page.free();
@@ -154,21 +168,33 @@ export async function read(markdown) {
 /** A row of the page as a picture: its marks, drawn. */
 function drawn(marks) {
   const row = make("g");
+  let line = null; // the text that writing is being added to
   for (const mark of marks) {
     if (mark.is === "glyphs") {
       const { x, y, font, size, ink, bold, slant, text, at } = mark;
-      const written = make("text", {
-        "font-family": `'${FONTS[font]}'`,
-        "font-size": size,
-        fill: colour(ink),
-        y: slant ? 0 : y,
-        x: at.map((place) => +(place + (slant ? 0 : x)).toFixed(2)).join(" "),
-      });
-      if (slant) written.setAttribute("transform", `translate(${x} ${y}) skewX(-11.31)`);
-      if (bold) Object.entries({ stroke: colour(ink), "stroke-width": size * 0.035 }).forEach(([key, value]) => written.setAttribute(key, value));
-      written.textContent = text;
-      row.append(written);
-    } else if (mark.is === "line") {
+      const look = { "font-family": `'${FONTS[font]}'`, "font-size": size, fill: colour(ink) };
+      if (bold) Object.assign(look, { stroke: colour(ink), "stroke-width": size * 0.035 });
+      if (slant) {
+        // (slanted writing is leant over as a whole, which only a text of its own can be)
+        const written = make("text", { ...look, y: 0, x: at.join(" "), transform: `translate(${x} ${y}) skewX(-11.31)` });
+        written.textContent = text;
+        row.append(written);
+        line = null;
+        continue;
+      }
+      // Writing that follows writing is part of the same text: selected and
+      // copied, a line of the page is then a line, not a word to a line.
+      if (!line) {
+        line = make("text");
+        row.append(line);
+      }
+      const run = make("tspan", { ...look, y, x: at.map((place) => +(place + x).toFixed(2)).join(" ") });
+      run.textContent = text;
+      line.append(run);
+      continue;
+    }
+    line = null;
+    if (mark.is === "line") {
       row.append(make("line", { x1: mark.x1, y1: mark.y1, x2: mark.x2, y2: mark.y2, stroke: colour(mark.ink), "stroke-width": mark.width }));
     } else if (mark.is === "fill") {
       row.append(make("rect", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, fill: colour(mark.ink) }));
@@ -182,6 +208,16 @@ function drawn(marks) {
       row.append(shape);
     } else if (mark.is === "picture") {
       row.append(make("image", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, href: new URL(`./emoji/${mark.name}.png`, document.baseURI).href }));
+    } else if (mark.is === "fold") {
+      // the heading of a section that folds away: pressing it opens or closes the section
+      const heading = make("rect", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, fill: "transparent", class: "paper-fold", role: "button", tabindex: 0, "aria-expanded": mark.open });
+      const turn = () => {
+        if (!opened.delete(mark.key)) opened.add(mark.key);
+        changed.call();
+      };
+      heading.addEventListener("click", turn);
+      heading.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); turn(); } });
+      row.append(heading);
     } else if (mark.is === "link") {
       const link = make("a", { href: mark.to });
       link.append(make("rect", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, fill: "transparent" }));
@@ -284,6 +320,28 @@ export async function pdf(markdown, title) {
       if (file.ok) page.give_picture(name, new Uint8Array(await file.arrayBuffer()));
     }));
     return new Blob([page.pdf(title)], { type: "application/pdf" });
+  } finally {
+    page.free();
+  }
+}
+
+/**
+ * The page in sheets, as it is printed: a picture for each sheet, the same
+ * sheets as its PDF has. At once, from what the page was last handed; or
+ * nothing, if the page has not been drawn yet.
+ */
+export function sheets(markdown) {
+  if (!last || last.markdown !== markdown) return null;
+  const page = new paper.Page(markdown);
+  try {
+    hand(page, last);
+    // (the part of a sheet that is written on, with the ends of its rules: an A4 sheet less its margins)
+    const [left, top, wide, tall] = [46, 51, 701, 1021];
+    return JSON.parse(page.sheets()).map(({ marks }) => {
+      const sheet = make("svg", { class: "paperview paper-sheet", width: wide, height: tall, viewBox: `${left} ${top} ${wide} ${tall}` });
+      sheet.append(drawn(marks));
+      return sheet;
+    });
   } finally {
     page.free();
   }

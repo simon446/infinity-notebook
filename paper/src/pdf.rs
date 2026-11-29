@@ -212,7 +212,7 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
                         out.push_str(" f Q\n");
                     }
                     Item::Link { x, y, width, height, to } => here.push((x, y, width, height, to)),
-                    Item::Control { .. } => {}
+                    Item::Control { .. } | Item::Fold { .. } => {}
                     Item::Picture { x, y, width, height, name } => {
                         if pictures.contains_key(&name) {
                             let next = shown.len();

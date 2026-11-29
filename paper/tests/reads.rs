@@ -77,3 +77,15 @@ fn braces_in_a_formula_are_not_values() {
     let formulas = infinity_paper::Page::read(page).formulas();
     assert!(formulas.iter().any(|key| key.starts_with('d') && key.contains("\\begin{aligned}")), "{formulas:?}");
 }
+
+#[test]
+fn a_section_folds_on_a_screen_and_is_open_on_paper() {
+    let mut page = infinity_paper::Page::read("<details>\n<summary>More</summary>\n\nInside.\n\n</details>\n");
+    let said = |rows: Vec<infinity_paper::layout::Row>| -> String { rows.into_iter().flat_map(|row| row.items).filter_map(|item| if let Item::Glyphs { text, .. } = item { Some(text) } else { None }).collect() };
+    assert!(said(page.rows(600.0)).contains("Inside"), "open until something else is said");
+    page.unfold(Vec::new());
+    assert!(!said(page.rows(600.0)).contains("Inside"));
+    assert!(page.sheets().contains("Inside"), "on paper it is open");
+    page.unfold(vec!["0:More".to_string()]);
+    assert!(said(page.rows(600.0)).contains("Inside"));
+}

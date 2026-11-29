@@ -71,8 +71,15 @@ impl Page {
         Ok(())
     }
 
+    /// The page laid out `width` wide, as a screen has it: its sections that fold away open or not, as was said (`unfold`).
     pub fn rows(&self, width: f64) -> Vec<layout::Row> {
         layout::lay(&self.page, &self.fonts, width, &self.handed)
+    }
+
+    /// The page laid out for paper: everything on it open.
+    fn rows_for_paper(&self) -> Vec<layout::Row> {
+        let handed = layout::Handed { drawings: self.handed.drawings.clone(), formulas: self.handed.formulas.clone(), answer: self.handed.answer.clone(), open: None };
+        layout::lay(&self.page, &self.fonts, pdf::COLUMN, &handed)
     }
 }
 
@@ -124,7 +131,7 @@ impl Page {
     /// www/emoji/<name>.png, which a PDF needs handed over (`give_picture`).
     pub fn pictures(&self) -> Vec<String> {
         let mut names = std::collections::BTreeSet::new();
-        for row in self.rows(pdf::COLUMN) {
+        for row in self.rows_for_paper() {
             for item in row.items {
                 if let draw::Item::Picture { name, .. } = item {
                     names.insert(name);
@@ -139,6 +146,21 @@ impl Page {
         self.pictures.insert(name.to_string(), file.to_vec());
     }
 
+    /// Which of the page's sections that fold away are open on the screen:
+    /// their keys (as the marks of their headings give them). Until this is
+    /// said, all are open.
+    pub fn unfold(&mut self, keys: Vec<String>) {
+        self.handed.open = Some(keys.into_iter().collect());
+    }
+
+    /// The page in sheets, as it is printed: for each sheet its marks at
+    /// their places on it, as JSON (screen.rs). A sheet is `pdf::SHEET_WIDE`
+    /// by `pdf::SHEET_TALL`, the same as a sheet of the PDF.
+    pub fn sheets(&self) -> String {
+        let sheets: Vec<layout::Row> = pdf::sheet_items(&self.rows_for_paper()).into_iter().map(|items| layout::Row { lines: 0, items, blank: false, keep: false }).collect();
+        screen::write(&sheets, &self.fonts)
+    }
+
     /// The page laid out for a screen `width` wide, as JSON (screen.rs).
     pub fn lay(&self, width: f64) -> String {
         screen::write(&self.rows(width), &self.fonts)
@@ -146,7 +168,7 @@ impl Page {
 
     /// The page as a PDF.
     pub fn pdf(&self, title: &str) -> Vec<u8> {
-        pdf::write(&self.rows(pdf::COLUMN), &self.fonts, draw::Theme::PAPER, title, &self.pictures)
+        pdf::write(&self.rows_for_paper(), &self.fonts, draw::Theme::PAPER, title, &self.pictures)
     }
 }
 

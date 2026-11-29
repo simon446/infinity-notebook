@@ -79,6 +79,9 @@ pub enum Item {
     /// Where a control of the page's program is (a slider, a field, a box
     /// to tick): on a screen a real one is laid over it.
     Control { x: f64, y: f64, width: f64, height: f64, control: crate::program::Control },
+    /// The heading of a section that folds away: on a screen, pressing here
+    /// opens or closes it. `key` is what the section is known by.
+    Fold { x: f64, y: f64, width: f64, height: f64, key: String, open: bool },
     /// A picture (an emoji), by its name.
     Picture { x: f64, y: f64, width: f64, height: f64, name: String },
 }
@@ -141,6 +144,10 @@ impl Item {
             Item::Picture { x, y, width, height, name } => {
                 let (x, y) = at(x, y);
                 Item::Picture { x, y, width: width * scale, height: height * scale, name }
+            }
+            Item::Fold { x, y, width, height, key, open } => {
+                let (x, y) = at(x, y);
+                Item::Fold { x, y, width: width * scale, height: height * scale, key, open }
             }
         }
     }

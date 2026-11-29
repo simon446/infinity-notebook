@@ -37,7 +37,7 @@ fn main() {
             Item::Picture { x, y, width, height, name } => write!(out, "<image x=\"{x:.2}\" y=\"{y:.2}\" width=\"{width:.2}\" height=\"{height:.2}\" href=\"file://{}/../../www/emoji/{name}.png\"/>", env!("CARGO_MANIFEST_DIR")).unwrap(),
             Item::Line { x1, y1, x2, y2, width, ink } => write!(out, "<path d=\"M{x1} {y1}L{x2} {y2}\" stroke=\"{}\" stroke-width=\"{width}\"/>", hex(ink)).unwrap(),
             Item::Fill { x, y, width, height, ink } => write!(out, "<rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" fill=\"{}\"/>", hex(ink)).unwrap(),
-            Item::Link { .. } | Item::Control { .. } => {}
+            Item::Link { .. } | Item::Control { .. } | Item::Fold { .. } => {}
         }
     }
     out.push_str("</svg>");

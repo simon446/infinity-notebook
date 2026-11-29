@@ -1138,14 +1138,32 @@ function inSheets() {
     editor.render();
     layInSheets(document.getElementById('content'));
 }
-window.addEventListener('beforeprint', inSheets);
-window.addEventListener('afterprint', backFromSheets);
+window.addEventListener('beforeprint', () => (OLD ? inSheets() : paperInSheets()));
+window.addEventListener('afterprint', () => (OLD ? backFromSheets() : paperBack()));
+// The page as the notebook's own paper has it, in the sheets of its PDF
+// (paperview.mjs draws them): shown in place of the page while it prints.
+let paperSheets = () => null;
+function paperInSheets() {
+    paperBack();
+    const sheets = paperSheets(editor.getMarkdown());
+    if (!sheets) return;
+    const paper = document.createElement('div');
+    paper.id = 'paper';
+    paper.append(...sheets);
+    document.body.prepend(paper);
+    document.documentElement.classList.add('paged');
+}
+function paperBack() {
+    if (!document.documentElement.classList.contains('paged')) return;
+    document.getElementById('paper')?.remove();
+    document.documentElement.classList.remove('paged');
+}
 document.getElementById('print').addEventListener('click', () => {
     inSheets();
     window.print();
 });
 // (should a browser not say when it is done printing: the first touch brings the page back)
-window.addEventListener('pointerdown', backFromSheets, true);
+window.addEventListener('pointerdown', () => (OLD ? backFromSheets() : paperBack()), true);
 window.addEventListener('hashchange', showPage);
 
 // Pages visited before open at once, from what was kept of them.
@@ -1175,6 +1193,7 @@ if (!OLD) {
         await view.ready();
         const holder = document.getElementById('paperview');
         holder.hidden = false;
+        paperSheets = view.sheets;
         let drawn = null;
         let busy = false;
         const draw = async () => {

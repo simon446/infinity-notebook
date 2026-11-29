@@ -69,6 +69,8 @@ pub struct Handed {
     pub formulas: std::collections::BTreeMap<String, infinity_paper_marks::Drawing>,
     /// what the page's program answered
     pub answer: crate::program::Answer,
+    /// which of the page's sections that fold away are open (by their keys); nothing said: all of them, as on paper
+    pub open: Option<std::collections::BTreeSet<String>>,
 }
 
 pub struct Layout<'a> {
@@ -79,6 +81,8 @@ pub struct Layout<'a> {
     /// how many of the diagrams have been put on the page so far, and how many of the program's blocks
     drawn: std::cell::Cell<usize>,
     ran: std::cell::Cell<usize>,
+    /// how many sections that fold away there have been so far
+    folds: std::cell::Cell<usize>,
     /// the footnotes pointed to so far, in that order: a footnote's number is its place here
     noted: std::cell::RefCell<Vec<String>>,
 }
@@ -87,7 +91,7 @@ pub struct Layout<'a> {
 const WORKED: Ink = Ink::Worked;
 
 pub fn lay(page: &Page, fonts: &Fonts, width: f64, handed: &Handed) -> Vec<Row> {
-    let layout = Layout { fonts, width, links: &page.links, handed, drawn: std::cell::Cell::new(0), ran: std::cell::Cell::new(0), noted: std::cell::RefCell::new(Vec::new()) };
+    let layout = Layout { fonts, width, links: &page.links, handed, drawn: std::cell::Cell::new(0), ran: std::cell::Cell::new(0), folds: std::cell::Cell::new(0), noted: std::cell::RefCell::new(Vec::new()) };
     let mut rows = layout.blocks(&page.blocks, width, false);
     // The footnotes that were pointed to, under a short rule, each behind its number.
     let noted = layout.noted.borrow().clone();
@@ -164,22 +168,32 @@ impl<'a> Layout<'a> {
             Block::Sketch(text) => self.sketch(text, width),
             Block::Program { source, hide } => self.program(source, *hide, width),
             Block::Details { summary, blocks } => {
-                // Its heading, behind a small arrow that points down: on paper it is always open.
+                // Its heading, behind a small arrow: down when it is open, to the side when it is folded away.
+                let index = self.folds.get();
+                self.folds.set(index + 1);
+                let key = format!("{index}:{summary}");
+                let open = self.handed.open.as_ref().map_or(true, |open| open.contains(&key));
                 let heading = [Inline::Text(summary.clone(), Style::default())];
                 let inset = 20.0;
                 let mut rows = self.writing(&heading, width - inset, Hand { size: TEXT, ink: Ink::Ink, bold: false }, 1);
                 for row in &mut rows {
                     row.items = std::mem::take(&mut row.items).into_iter().map(|item| item.moved(inset, 0.0)).collect();
-                    row.keep = true;
+                    row.keep = open;
                 }
+                let tall = rows.iter().map(|row| row.lines).sum::<u32>() as f64 * LINE;
                 if let Some(head) = rows.first_mut() {
-                    head.items.push(Item::Shape { steps: vec![Step::Move(2.0, 13.0), Step::Line(13.0, 13.0), Step::Line(7.5, 22.0), Step::Close], clip: None, ink: Ink::Ink });
+                    let arrow = if open { vec![Step::Move(2.0, 13.0), Step::Line(13.0, 13.0), Step::Line(7.5, 22.0), Step::Close] } else { vec![Step::Move(4.0, 11.0), Step::Line(13.0, 16.5), Step::Line(4.0, 22.0), Step::Close] };
+                    head.items.push(Item::Shape { steps: arrow, clip: None, ink: Ink::Ink });
+                    head.items.push(Item::Fold { x: 0.0, y: 0.0, width, height: tall, key, open });
                 }
-                if !blocks.is_empty() {
+                if open && !blocks.is_empty() {
                     let mut gap = Row::blank();
                     gap.keep = true;
                     rows.push(gap);
                     rows.extend(self.blocks(blocks, width, false));
+                } else if !open {
+                    // (what is in it is still read, unseen: its diagrams and its program's blocks are counted, so that those after it stay the right ones)
+                    let _ = self.blocks(blocks, width, false);
                 }
                 rows
             }
@@ -734,7 +748,7 @@ impl<'a> Layout<'a> {
                         // (Markdown of its own: a table, a sketch, writing)
                         let page = crate::doc::read(text);
                         let handed = Handed::default();
-                        let inner = Layout { fonts: self.fonts, width, links: &page.links, handed: &handed, drawn: std::cell::Cell::new(0), ran: std::cell::Cell::new(0), noted: std::cell::RefCell::new(Vec::new()) };
+                        let inner = Layout { fonts: self.fonts, width, links: &page.links, handed: &handed, drawn: std::cell::Cell::new(0), ran: std::cell::Cell::new(0), folds: std::cell::Cell::new(0), noted: std::cell::RefCell::new(Vec::new()) };
                         parts.push(inner.blocks(&page.blocks, width, false));
                     }
                 }

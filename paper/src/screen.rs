@@ -28,6 +28,8 @@ enum Mark {
     Link { x: f64, y: f64, width: f64, height: f64, to: String },
     Control { x: f64, y: f64, width: f64, height: f64, control: crate::program::Control },
     Picture { x: f64, y: f64, width: f64, height: f64, name: String },
+    /// the heading of a section that folds away: pressing it opens or closes the section known by `key`
+    Fold { x: f64, y: f64, width: f64, height: f64, key: String, open: bool },
 }
 
 /// (hundredths of a pixel: finer than a screen shows)
@@ -92,6 +94,7 @@ pub fn write(rows: &[Row], fonts: &Fonts) -> String {
                     Item::Stroke { steps, width, ink: colour, dashed } => Mark::Stroke { path: path(steps), width: n(*width), ink: ink(*colour), dashed: *dashed },
                     Item::Link { x, y, width, height, to } => Mark::Link { x: n(*x), y: n(*y), width: n(*width), height: n(*height), to: to.clone() },
                     Item::Control { x, y, width, height, control } => Mark::Control { x: n(*x), y: n(*y), width: n(*width), height: n(*height), control: control.clone() },
+                    Item::Fold { x, y, width, height, key, open } => Mark::Fold { x: n(*x), y: n(*y), width: n(*width), height: n(*height), key: key.clone(), open: *open },
                     Item::Picture { x, y, width, height, name } => Mark::Picture { x: n(*x), y: n(*y), width: n(*width), height: n(*height), name: name.clone() },
                 })
                 .collect(),
