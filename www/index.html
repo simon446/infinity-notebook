@@ -548,12 +548,25 @@
         .reading .math.display.cells .cell { display: inline-block; margin-right: 0 !important; text-align: center; white-space: nowrap; }
         /* the room around a sign is a whole cell */
         .reading .math.display.cells .mspace:is([style*="0.1667em"], [style*="0.2222em"], [style*="0.2778em"]) { margin-right: calc(var(--line) / 3) !important; }
-        .reading .math.display.cells .frac-line { border-bottom-width: 1.5px; }
-        /* The big signs (a sum, an integral) in the same hand, and all of it
-           a little unsteady, as lines drawn without a ruler are. */
+        /* The bar of a fraction is drawn by hand: not quite straight. (It is
+           a drawing of its own, stretched to the bar's length with its
+           stroke kept as thick, so its edge is as smooth as the writing's.) */
+        .reading .math.display.cells .frac-line { position: relative; border-bottom-color: transparent; }
+        .reading .math.display.cells .frac-line::after {
+            content: '';
+            position: absolute;
+            left: -2px;
+            right: -2px;
+            top: -3px;
+            height: 7px;
+            background: currentColor;
+            --bar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M1 4.3C28 3.1 62 3 99 3.7' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+            -webkit-mask: var(--bar) 0 0 / 100% 100% no-repeat;
+            mask: var(--bar) 0 0 / 100% 100% no-repeat;
+        }
+        /* The big signs (a sum, an integral) in the same hand. */
         .reading .math .katex .op-symbol { font-family: 'Comic Relief', KaTeX_Size2; }
         .reading .math .katex .op-symbol.large-op { position: relative; top: .2em; font-size: 1.45em; line-height: 1; }
-        .reading .math.display.cells .katex-html { filter: url(#unsteady); }
         /* Math within a line of writing is in the hand of that writing. */
         .reading .math:not(.display) .katex { font-size: 1em; }
         .reading .math:not(.display) .katex,
@@ -786,13 +799,6 @@
 </head>
 
 <body>
-    <!-- What makes the lines of a formula a little unsteady (see .katex-html). -->
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-        <filter id="unsteady" x="-5%" y="-150%" width="110%" height="400%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="noise"/>
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
-        </filter>
-    </svg>
     <main class="notebook">
         <div class="corner">
             <button id="edit" class="icon edit" type="button" aria-label="Edit this page" title="Edit this page">
