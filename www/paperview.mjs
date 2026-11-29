@@ -151,6 +151,52 @@ export async function read(markdown) {
 
 // ------------------------------------------------------------ the screen
 
+/** A row of the page as a picture: its marks, drawn. */
+function drawn(marks) {
+  const row = make("g");
+  for (const mark of marks) {
+    if (mark.is === "glyphs") {
+      const { x, y, font, size, ink, bold, slant, text, at } = mark;
+      const written = make("text", {
+        "font-family": `'${FONTS[font]}'`,
+        "font-size": size,
+        fill: colour(ink),
+        y: slant ? 0 : y,
+        x: at.map((place) => +(place + (slant ? 0 : x)).toFixed(2)).join(" "),
+      });
+      if (slant) written.setAttribute("transform", `translate(${x} ${y}) skewX(-11.31)`);
+      if (bold) Object.entries({ stroke: colour(ink), "stroke-width": size * 0.035 }).forEach(([key, value]) => written.setAttribute(key, value));
+      written.textContent = text;
+      row.append(written);
+    } else if (mark.is === "line") {
+      row.append(make("line", { x1: mark.x1, y1: mark.y1, x2: mark.x2, y2: mark.y2, stroke: colour(mark.ink), "stroke-width": mark.width }));
+    } else if (mark.is === "fill") {
+      row.append(make("rect", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, fill: colour(mark.ink) }));
+    } else if (mark.is === "stroke") {
+      const stroke = make("path", { d: mark.path, fill: "none", stroke: colour(mark.ink), "stroke-width": mark.width, "stroke-linecap": "round", "stroke-linejoin": "round" });
+      if (mark.dashed) stroke.setAttribute("stroke-dasharray", "3 4");
+      row.append(stroke);
+    } else if (mark.is === "shape") {
+      const shape = make("path", { d: mark.path, fill: colour(mark.ink) });
+      if (mark.clip) shape.setAttribute("style", `clip-path: xywh(${mark.clip.map((value) => `${value}px`).join(" ")})`);
+      row.append(shape);
+    } else if (mark.is === "picture") {
+      row.append(make("image", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, href: new URL(`./emoji/${mark.name}.png`, document.baseURI).href }));
+    } else if (mark.is === "link") {
+      const link = make("a", { href: mark.to });
+      link.append(make("rect", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, fill: "transparent" }));
+      row.append(link);
+    }
+  }
+  return row;
+}
+
+// What each row of the picture in a holder was drawn from: a row that is
+// the same as before is kept as it is (only moved, if rows above it have
+// changed), so that a page being read out, or a control being moved,
+// draws again only what is different.
+const rowsOf = new WeakMap();
+
 /** Draws the page in `holder`, `width` wide. */
 export async function draw(holder, markdown, width) {
   const page = await read(markdown);
@@ -161,50 +207,33 @@ export async function draw(holder, markdown, width) {
     page.free();
   }
   const tall = rows.reduce((sum, row) => sum + row.lines, 0) * LINE;
-  const picture = make("svg", { width, height: tall, viewBox: `0 0 ${width} ${tall}`, class: "paperview" });
+  let picture = holder.querySelector(":scope > svg.paperview");
+  if (!picture) {
+    picture = make("svg", { class: "paperview" });
+    holder.prepend(picture);
+  }
+  for (const [name, value] of Object.entries({ width, height: tall, viewBox: `0 0 ${width} ${tall}` })) picture.setAttribute(name, value);
+  const before = rowsOf.get(picture) ?? new Map();
+  const now = new Map();
   const controls = [];
+  const elements = [];
   let top = 0;
   for (const { lines, marks } of rows) {
-    const row = make("g", { transform: `translate(0 ${top})` });
-    for (const mark of marks) {
-      if (mark.is === "glyphs") {
-        const { x, y, font, size, ink, bold, slant, text, at } = mark;
-        const written = make("text", {
-          "font-family": `'${FONTS[font]}'`,
-          "font-size": size,
-          fill: colour(ink),
-          y: slant ? 0 : y,
-          x: at.map((place) => +(place + (slant ? 0 : x)).toFixed(2)).join(" "),
-        });
-        if (slant) written.setAttribute("transform", `translate(${x} ${y}) skewX(-11.31)`);
-        if (bold) Object.entries({ stroke: colour(ink), "stroke-width": size * 0.035 }).forEach(([key, value]) => written.setAttribute(key, value));
-        written.textContent = text;
-        row.append(written);
-      } else if (mark.is === "line") {
-        row.append(make("line", { x1: mark.x1, y1: mark.y1, x2: mark.x2, y2: mark.y2, stroke: colour(mark.ink), "stroke-width": mark.width }));
-      } else if (mark.is === "fill") {
-        row.append(make("rect", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, fill: colour(mark.ink) }));
-      } else if (mark.is === "stroke") {
-        const stroke = make("path", { d: mark.path, fill: "none", stroke: colour(mark.ink), "stroke-width": mark.width, "stroke-linecap": "round", "stroke-linejoin": "round" });
-        if (mark.dashed) stroke.setAttribute("stroke-dasharray", "3 4");
-        row.append(stroke);
-      } else if (mark.is === "shape") {
-        const shape = make("path", { d: mark.path, fill: colour(mark.ink) });
-        if (mark.clip) shape.setAttribute("style", `clip-path: xywh(${mark.clip.map((value) => `${value}px`).join(" ")})`);
-        row.append(shape);
-      } else if (mark.is === "picture") {
-        row.append(make("image", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, href: new URL(`./emoji/${mark.name}.png`, document.baseURI).href }));
-      } else if (mark.is === "control") {
-        controls.push({ ...mark, y: top + mark.y });
-      } else if (mark.is === "link") {
-        const link = make("a", { href: mark.to });
-        link.append(make("rect", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, fill: "transparent" }));
-        row.append(link);
-      }
-    }
-    picture.append(row);
+    const key = JSON.stringify(marks);
+    // (one of the rows drawn from the same marks before, if any is left)
+    const row = before.get(key)?.pop() ?? drawn(marks);
+    row.setAttribute("transform", `translate(0 ${top})`);
+    now.set(key, [...(now.get(key) ?? []), row]);
+    elements.push(row);
+    for (const mark of marks) if (mark.is === "control") controls.push({ ...mark, y: top + mark.y });
     top += lines * LINE;
   }
+  // (in place where nothing has changed: a row that is where it belongs is not touched)
+  elements.forEach((row, index) => {
+    if (picture.children[index] !== row) picture.insertBefore(row, picture.children[index] ?? null);
+  });
+  while (picture.children.length > elements.length) picture.lastChild.remove();
+  rowsOf.set(picture, now);
   // The picture, and over it a real control wherever one is drawn: the
   // same controls as were there, so that one being moved stays in the hand.
   let layer = holder.querySelector(":scope > .paper-controls");
@@ -212,14 +241,12 @@ export async function draw(holder, markdown, width) {
     layer = document.createElement("div");
     layer.className = "paper-controls";
   }
-  holder.querySelector(":scope > svg")?.remove();
-  holder.prepend(picture);
   if (!layer.isConnected) holder.append(layer);
-  const before = new Map([...layer.children].map((input) => [input.dataset.at, input]));
-  layer.replaceChildren(...controls.map(({ x, y, width: wide, height: high, control }) => {
+  const inputs = new Map([...layer.children].map((input) => [input.dataset.at, input]));
+  const wanted = controls.map(({ x, y, width: wide, height: high, control }) => {
     const { index, kind, low, high: most, step, value } = control;
     const type = { slider: "range", number: "number", text: "search", checkbox: "checkbox" }[kind] ?? "search";
-    let input = before.get(`${index} ${type}`);
+    let input = inputs.get(`${index} ${type}`);
     if (!input) {
       input = document.createElement("input");
       input.type = type;
@@ -242,7 +269,9 @@ export async function draw(holder, markdown, width) {
     }
     Object.assign(input.style, { left: `${x}px`, top: `${y}px`, width: `${wide}px`, height: `${high}px` });
     return input;
-  }));
+  });
+  // (the same controls as before are left alone: taking one out and putting it back would take it out of the hand)
+  if (wanted.length !== layer.children.length || wanted.some((input, index) => layer.children[index] !== input)) layer.replaceChildren(...wanted);
 }
 
 /** The page as a PDF file: the same bytes every time. */
