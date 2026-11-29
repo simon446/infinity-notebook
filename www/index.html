@@ -351,8 +351,10 @@
             box-sizing: border-box;
             width: calc(50% + 50vw - 16px);
             width: calc(round(down, 50% + 50vw - 16px, var(--line)) + 1px);
-            z-index: 0; /* a layer of its own, so that its squares go behind its writing */
         }
+        /* The squares of every line go behind the writing of every line: an
+           emoji reaches a little into the line below it. */
+        .source { isolation: isolate; }
         .source .code::after {
             content: '';
             position: absolute;
