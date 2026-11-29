@@ -235,6 +235,10 @@ function inCells(piece) {
     element.classList.add("cell");
     element.style.width = `${characters * CELL}px`;
   }
+  // an integral sign is drawn tall, from its lower limit to its upper one
+  for (const sign of written.querySelectorAll(".op-symbol.large-op")) {
+    if (sign.textContent === "\u222B") sign.classList.add("tall");
+  }
   piece.classList.add("cells");
 }
 

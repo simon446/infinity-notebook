@@ -567,6 +567,23 @@
         /* The big signs (a sum, an integral) in the same hand. */
         .reading .math .katex .op-symbol { font-family: 'Comic Relief', KaTeX_Size2; }
         .reading .math .katex .op-symbol.large-op { position: relative; top: .2em; font-size: 1.45em; line-height: 1; }
+        /* An integral sign is drawn tall, from its lower limit to its upper
+           one, with the pen the rest is written with: a drawing in place
+           of the letter. */
+        .reading .math .katex .op-symbol.large-op.tall { -webkit-text-fill-color: transparent; }
+        .reading .math .katex .op-symbol.large-op.tall::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 15px;
+            height: 40px;
+            transform: translate(-50%, -54%);
+            background: currentColor;
+            --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 40' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.6 4.4C10.9 1.9 8.6 3 8.3 7.2 7.7 15.6 8.2 25 7.3 32.6 6.8 37 4.3 38.2 2.3 35.8'/%3E%3C/svg%3E");
+            -webkit-mask: var(--sign) center / contain no-repeat;
+            mask: var(--sign) center / contain no-repeat;
+        }
         /* Math within a line of writing is in the hand of that writing. */
         .reading .math:not(.display) .katex { font-size: 1em; }
         .reading .math:not(.display) .katex,
