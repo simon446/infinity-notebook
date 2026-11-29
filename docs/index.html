@@ -122,8 +122,8 @@
             gap: 4px;
         }
         .editing .corner { display: none; }
-        .edit { position: relative; opacity: .45; }
-        .edit:focus-visible { opacity: 1; }
+        .edit, .faint { position: relative; opacity: .45; }
+        .edit:focus-visible, .faint:focus-visible { opacity: 1; }
         /* A dot on the pencil: what is on the page is a draft, not the page. */
         .unsaved .edit { opacity: .8; }
         .unsaved .edit::after {
@@ -172,7 +172,7 @@
         /* Only where there is a pointer to hover with: a touch screen would
            leave the last button tapped looking lit. */
         @media (hover: hover) {
-            .edit:hover { opacity: 1; }
+            .edit:hover, .faint:hover { opacity: 1; }
             .icon:hover:not(:disabled), .tools button:hover, .draft-open:hover:not(:disabled) { background: var(--rule); color: var(--ink); }
             .find:hover, .note-action:hover { filter: brightness(1.15); }
             .draft-discard:hover:not(:disabled) { color: var(--accent); }
@@ -957,10 +957,14 @@
         }
         html.paged body { background: #fff; }
         html.paged :is(.notebook, dialog) { display: none !important; }
+        /* (Safari prints the widest thing on a page as wide as the paper:
+           a leaf is as wide as A4 less its margins, and no taller for its
+           width, so that it goes on a sheet either way) */
+        #paper { width: 701px; margin: 0 auto; }
         .leaf {
             box-sizing: border-box;
-            width: 681px;
-            height: 1021px;   /* 34 lines: A4 less its margins */
+            width: 701px;
+            height: 1021px;   /* 34 lines */
             margin: 0 auto;
             padding-top: var(--line);
             overflow: hidden;
@@ -970,7 +974,7 @@
         }
         .leaf:last-child { break-after: auto; }
         .leaf, .leaf *, .leaf *::before, .leaf *::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .leaf .content { min-height: 0; padding: var(--shift-text, 9px) 10px 0; }
+        html.paged .leaf .content { display: block; min-height: 0; padding: var(--shift-text, 9px) 20px 0; }
         .leaf .content code { background: none; }
         .leaf .content a { color: inherit; }
         @media screen { .leaf { margin: 16px auto; box-shadow: 0 0 0 1px var(--rule); } }
@@ -1010,9 +1014,9 @@
         .leaf .diagram svg { margin: 0 auto; max-width: 100%; max-height: 225mm; }
 
         /* Paper smaller than A4: the leaves are made smaller to go on it. */
-        @media print and (max-height: 268mm) { #paper { zoom: .94; } }  /* Letter */
-        @media print and (max-height: 250mm) { #paper { zoom: .68; } }  /* A5 */
-        @media print and (max-height: 180mm) { #paper { zoom: .47; } }  /* A6 */
+        @media print and (max-height: 268mm) { .leaf { zoom: .94; } }  /* Letter */
+        @media print and (max-height: 250mm) { .leaf { zoom: .68; } }  /* A5 */
+        @media print and (max-height: 180mm) { .leaf { zoom: .47; } }  /* A6 */
 
         @media (prefers-reduced-motion: reduce) {
             aside.note, .icon.rolling svg, .progress.scribble .progress-fill { animation: none; }
@@ -1024,6 +1028,9 @@
 <body>
     <main class="notebook">
         <div class="corner">
+            <button id="print" class="icon faint" type="button" aria-label="Print this page" title="Print this page, or save it as a PDF">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 9V4.5h9V9"/><path d="M7.5 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2.5"/><path d="M7.5 14h9v5.5h-9z"/></svg>
+                </button>
             <button id="edit" class="icon edit" type="button" aria-label="Edit this page" title="Edit this page">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3"/><path d="m14.5 7.5 3 3"/></svg>
             </button>
@@ -1045,9 +1052,6 @@
                 </button>
                 <button id="qr" class="icon" type="button" aria-label="Copy a QR code for this page" title="Copy a QR code for this page">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM20 14v.01M17.5 17.5H20V20M14 20h.01"/></svg>
-                </button>
-                <button id="print" class="icon" type="button" aria-label="Print this page" title="Print this page, or save it as a PDF">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 9V4.5h9V9"/><path d="M7.5 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2.5"/><path d="M7.5 14h9v5.5h-9z"/></svg>
                 </button>
                 <button id="drafts-button" class="icon counted" type="button" hidden>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.5 6.5 5h11L20 13.5V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/></svg>
