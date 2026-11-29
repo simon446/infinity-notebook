@@ -11,8 +11,8 @@ arithmetic coder (`src/coder.rs`) spends about `-log2(probability)` bits on it. 
 bits are the page number (the `#page=123...` in the URL), so text the model finds likely lands
 on low page numbers. The link button copies a shorter address for the same page, with the
 number written in base 64 (`#Kx9...`). A page may hold as much as
-fits in a short link of 2000 characters, which is several thousand characters of ordinary
-writing.
+fits in a QR code: a short link of 2953 characters, which is several thousand characters of
+ordinary writing.
 
 Decoding a page needs exactly the numbers that were produced when it was encoded, on every
 device. So the model does not run on a general runtime or a GPU but in `src/model.rs`, a

@@ -302,12 +302,13 @@ function showFormatting() {
     }
 }
 
-// A page holds what fits in a link: the short link to it (see shortLink) may
-// be this long. 2000 characters is what a chat message commonly allows, and
-// far below what browsers accept in an address.
-const MAX_LINK_LENGTH = 2000;
+// A page holds what fits in a QR code: the short link to it (see shortLink)
+// may be this long, which is what the largest QR code holds (version 40, with
+// the least error correction, takes 2953 bytes). It is far below what browsers
+// accept in an address, but more than some chat messages allow.
+const MAX_LINK_LENGTH = 2953;
 // Longer than this cannot fit however predictable the text; not worth trying.
-const MAX_PAGE_LENGTH = 12000;
+const MAX_PAGE_LENGTH = 18000;
 
 /** The largest page number, in bits, whose short link is short enough. */
 function maxPageBits() {
