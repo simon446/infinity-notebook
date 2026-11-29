@@ -1,4 +1,4 @@
-import{c as y,e as b,f as w}from"./chunk-UI4PJVQL.js";import"./chunk-JLOH654G.js";import"./chunk-EMBIDUMY.js";var{escapeHtml:x}=w.utils,A=`<!doctype html><meta charset="utf-8">
+import{d as y,f as b,g as w}from"./chunk-3D74FV32.js";import"./chunk-JLOH654G.js";import"./chunk-EMBIDUMY.js";var{escapeHtml:x}=w.utils,A=`<!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:">
 <script>
 let worker, made, running, watch;
