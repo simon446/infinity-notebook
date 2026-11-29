@@ -10,10 +10,10 @@ import { baseKeymap, chainCommands } from "prosemirror-commands";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { Fragment, Schema, Slice } from "prosemirror-model";
-import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import { EditorState, Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 
-import { coloursOf, enhance } from "./extras.mjs";
+import { coloursOf, EMOJI_IN_CODE, enhance } from "./extras.mjs";
 import { linkify, markdownIt, titleOf } from "./markdown.mjs";
 
 // ---------------------------------------------------------------- editing
@@ -82,6 +82,8 @@ function dress(doc) {
     const syntax = (from, to) => span(from, to, { class: "syntax" });
 
     const fenced = FENCE.exec(text);
+    // an emoji in code takes the room of two characters, as when read
+    if (fence || fenced) for (const found of text.matchAll(EMOJI_IN_CODE)) span(found.index, found.index + found[0].length, { class: "wide" });
     if (fence) {
       wholeLine("code");
       if (fenced && fenced[1][0] === fence[0] && fenced[1].length >= fence.length && text.trim() === fenced[1]) {
@@ -151,6 +153,68 @@ function dress(doc) {
   if (block) colour();
   return DecorationSet.create(doc, dressing);
 }
+
+// Where a line of code too long for the page has been broken, an arrow after
+// its last character, as when the page is read (see markTurns in extras.mjs).
+// Where that is depends on how the page is laid out, so it is found by
+// looking, after the page has been drawn.
+const turnsKey = new PluginKey("turns");
+const turnsOf = (state) => turnsKey.getState(state).find().map((mark) => `${mark.from}:${mark.spec.spaces}`).join();
+const markTurns = new Plugin({
+  key: turnsKey,
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (transaction, marks) => transaction.getMeta(turnsKey) ?? marks.map(transaction.mapping, transaction.doc),
+  },
+  props: {
+    decorations(state) {
+      return turnsKey.getState(state);
+    },
+  },
+  view(view) {
+    let frame;
+    const look = () => {
+      if (!view.dom.isConnected || view.dom.offsetParent === null) return; // put away
+      const breaks = [];
+      view.state.doc.forEach((line, offset, index) => {
+        const shown = view.dom.children[index];
+        if (!shown?.classList.contains("code") || shown.getBoundingClientRect().height < 45) return;
+        const text = line.textContent;
+        let top;
+        let before; // the last character that is not a space, and the spaces after it
+        for (let at = 0; at < text.length; at++) {
+          const here = view.coordsAtPos(offset + 1 + at, 1).top;
+          if (top !== undefined && here - top > 15 && before) breaks.push(before);
+          top = Math.max(top ?? here, here);
+          if (text[at] === " " && before) before = { at: before.at, spaces: before.spaces + 1 };
+          else before = { at: offset + 2 + at, spaces: 0 };
+        }
+      });
+      if (breaks.map(({ at, spaces }) => `${at}:${spaces}`).join() === turnsOf(view.state)) return;
+      const marks = breaks.map(({ at, spaces }) => Decoration.widget(at, () => {
+        const mark = document.createElement("span");
+        mark.className = "turn";
+        mark.style.setProperty("--spaces", spaces);
+        return mark;
+      }, { side: -1, spaces, key: `turn-${spaces}`, ignoreSelection: true }));
+      view.dispatch(view.state.tr.setMeta(turnsKey, DecorationSet.create(view.state.doc, marks)).setMeta("addToHistory", false));
+    };
+    const soon = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(look);
+    };
+    window.addEventListener("resize", soon);
+    document.fonts?.ready.then(soon);
+    soon();
+    return {
+      update: soon,
+      destroy() {
+        cancelAnimationFrame(frame);
+        window.removeEventListener("resize", soon);
+      },
+    };
+  },
+});
 
 // Dresses the source again, once what colours code has been fetched.
 let redress = () => {};
@@ -327,6 +391,7 @@ export function createEditor(source, reading, { onEdit, onSubmit, onState }) {
           }),
           keymap(baseKeymap),
           dressSource,
+          markTurns,
         ],
       }),
       editable: () => editable,

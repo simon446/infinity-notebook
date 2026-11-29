@@ -97,7 +97,7 @@ function colourCode(root) {
   markTurns(root);
 }
 
-const EMOJI_IN_CODE = /[\u{1F1E6}-\u{1F1FF}]{2}|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:[\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic}\uFE0F?|[\u{E0020}-\u{E007F}])*/gu;
+export const EMOJI_IN_CODE = /[\u{1F1E6}-\u{1F1FF}]{2}|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:[\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic}\uFE0F?|[\u{E0020}-\u{E007F}])*/gu;
 
 /**
  * Code is written three characters to a square, and an emoji is wider than

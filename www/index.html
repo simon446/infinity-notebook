@@ -340,7 +340,28 @@
         .source .syntax { color: var(--faded-ink); font-weight: normal; }
         .source .quote { color: var(--faded-ink); }
         /* (not the font shorthand: that would undo the height of the line) */
-        .source .code { font-family: var(--mono); font-size: 16px; }
+        /* Code is on squared paper while it is written too, as when read
+           (see .reading pre): each of its lines is a row of the squares,
+           running on to the edge of the window. */
+        .source .code {
+            font-family: var(--mono);
+            font-size: 17px;
+            letter-spacing: calc(var(--line) / 3 - 0.544921875em);
+            overflow-wrap: anywhere;
+            box-sizing: border-box;
+            width: calc(50% + 50vw - 16px);
+            width: calc(round(down, 50% + 50vw - 16px, var(--line)) + 1px);
+        }
+        .source .code::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: calc(-1px - var(--shift-text, 9px) - var(--shift-pre, 0px));
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / var(--line) 100%;
+            pointer-events: none;
+        }
 
         .reading ol { padding-left: 1.3em; }
         /* A bullet is a dash written in front of the item, in the same hand. */
@@ -394,8 +415,8 @@
         }
         /* ...and where it was broken, an arrow after its last character:
            past the space, if it was broken at one (extras.mjs puts it there). */
-        .reading pre .turn { position: relative; display: inline-block; width: 0; height: 0; text-indent: 0; user-select: none; -webkit-user-select: none; }
-        .reading pre .turn::after {
+        .content .turn { position: relative; display: inline-block; width: 0; height: 0; text-indent: 0; user-select: none; -webkit-user-select: none; }
+        .content .turn::after {
             content: '';
             position: absolute;
             /* its tip on the edge of the last character (or space), at the
@@ -410,7 +431,7 @@
             mask: var(--hook) center / contain no-repeat;
         }
         /* An emoji in code takes the room of two characters (extras.mjs). */
-        .reading pre .wide {
+        .reading pre .wide, .source .code .wide {
             display: inline-block;
             width: calc(2 * var(--line) / 3);
             font-size: 15.5px;
@@ -420,7 +441,7 @@
             text-align: center;
         }
         /* A line is broken early enough to leave room for that arrow. */
-        .reading pre .row { padding-right: calc(2 * var(--line) / 3); }
+        .reading pre .row, .source .code { padding-right: calc(2 * var(--line) / 3); }
         .reading pre .row::before, .source .code::before {
             content: '';
             position: absolute;
