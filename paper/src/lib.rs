@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 //! The paper of the Infinity Notebook: a page's Markdown laid out on ruled
 //! sheets and written as a PDF, the same bytes wherever and whenever.
 

@@ -95,3 +95,45 @@ impl Fonts {
         face.glyph_hor_advance(GlyphId(glyph)).unwrap_or(0) as f64 / face.units_per_em() as f64
     }
 }
+
+/// Writing in the hand, shaped as a browser shapes it: each character's
+/// font and glyph, and how far the pen moves after it for a size of 1 (two
+/// letters that belong closer together are: the font says which).
+pub fn shaped(fonts: &Fonts, text: &str) -> Vec<(char, Font, u16, f64)> {
+    let hand = rustybuzz::Face::from_slice(Font::Hand.data(), 0).expect("the hand");
+    let mut out = Vec::new();
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut Vec<(char, Font, u16, f64)>| {
+        if run.is_empty() {
+            return;
+        }
+        let mut buffer = rustybuzz::UnicodeBuffer::new();
+        buffer.push_str(run);
+        // (no joined letters: one glyph for each character, as the page has it everywhere)
+        let features = [rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"liga"), 0, ..)];
+        let glyphs = rustybuzz::shape(&hand, &features, buffer);
+        let characters: Vec<char> = run.chars().collect();
+        if glyphs.glyph_infos().len() == characters.len() {
+            for ((info, place), character) in glyphs.glyph_infos().iter().zip(glyphs.glyph_positions()).zip(&characters) {
+                out.push((*character, Font::Hand, info.glyph_id as u16, place.x_advance as f64 / hand.units_per_em() as f64));
+            }
+        } else {
+            for character in characters {
+                let (font, glyph) = fonts.pick(&[Font::Hand], character);
+                out.push((character, font, glyph, fonts.advance(font, glyph)));
+            }
+        }
+        run.clear();
+    };
+    for character in text.chars() {
+        if fonts.face(Font::Hand).glyph_index(character).is_some() {
+            run.push(character);
+        } else {
+            flush(&mut run, &mut out);
+            let (font, glyph) = fonts.pick(&[Font::Relief], character);
+            out.push((character, font, glyph, if glyph == 0 { 0.5 } else { fonts.advance(font, glyph) }));
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}

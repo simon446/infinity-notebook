@@ -12,14 +12,20 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 wasm-bindgen = "=0.2.100"
 ttf-parser = { version = "=0.25.1", default-features = false, features = ["std"] }
-pulldown-cmark = { version = "=0.13.0", default-features = false }
+pulldown-cmark = { version = "=0.13.6", default-features = false }
 miniz_oxide = "=0.8.9"
 # (reads the pictures of emoji, to put them in a PDF)
 png = "=0.18.1"
 # Math: KaTeX, in Rust (katex-rs), and where each of its marks goes (katex-native).
 katex-native = "=0.1.1"
-# Diagrams: Mermaid read and laid out in Rust (kept in vendor/, see its README).
-mermaid-core = { path = "vendor/mermaid-core", default-features = false }
+# Diagrams: Mermaid, in Rust (merman: its parser, its layouts, ELK among
+# them, and its hand-drawn look, each a port of what Mermaid itself uses).
+merman = { version = "=0.11.0", default-features = false, features = ["svg", "layout-elk", "layout-cytoscape", "all-diagrams"] }
+serde_json = "1"
+# (reads the SVG a diagram comes as, to draw it with the page's own marks)
+usvg = { version = "=0.50.0", default-features = false, features = ["text"] }
+# (shapes writing as a browser does: which letters sit closer together)
+rustybuzz = "=0.20.1"
 
 [profile.release]
 opt-level = 3
