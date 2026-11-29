@@ -28,7 +28,15 @@
         .paperview { display: block; overflow: visible; }
         .paperview text { white-space: pre; font-kerning: none; font-variant-ligatures: none; text-rendering: geometricPrecision; }
         .papered #content { display: none; }
-        #paperview { max-width: 661px; margin: 0 auto; padding: 0 20px calc(4 * var(--line)); }
+        .editing #paperview { display: none; }
+        #paperview { position: relative; max-width: 661px; margin: 0 auto; padding: 0 20px calc(4 * var(--line)); }
+        /* The controls of a page's program are drawn by the paper; a real one lies over each, unseen, to be moved or written in. */
+        .paper-controls { position: absolute; left: 20px; top: 0; }
+        .paper-control { position: absolute; box-sizing: border-box; margin: 0; padding: 0 0 0 2px; border: 0; outline: 0; background: none; color: transparent; caret-color: var(--ink); font: 400 19px/30px 'Paper Handlee-Regular', 'Handlee', cursive; -webkit-appearance: none; appearance: none; }
+        .paper-control.slider, .paper-control.checkbox { opacity: 0; cursor: pointer; }
+        .paper-control::-webkit-search-cancel-button, .paper-control::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+        .paper-control:focus-visible { box-shadow: 0 2px 0 var(--ink); }
+        .paper-control.slider:focus-visible, .paper-control.checkbox:focus-visible { opacity: .15; background: var(--accent); }
         @font-face { font-family: 'Comic Mono'; font-weight: normal; font-display: swap; src: url(./fonts/ComicMono.ttf) format('truetype'); }
         @font-face { font-family: 'Comic Relief'; font-display: swap; src: url(./fonts/ComicRelief-Regular.woff2) format('woff2'); }
         @font-face { font-family: 'Comic Mono'; font-weight: bold; font-display: swap; src: url(./fonts/ComicMono-Bold.ttf) format('truetype'); }
@@ -1123,6 +1131,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-3DZWDKZP.js"></script>
+    <script type="module" src="./index-DSJ7HPNB.js"></script>
 </body>
 </html>
