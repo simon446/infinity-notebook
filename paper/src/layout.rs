@@ -4,7 +4,8 @@
 //! broken here, and the same page comes out the same wherever this runs.
 
 use crate::doc::{Block, Inline, ListItem, Page, Style};
-use crate::draw::{Color, Item, Theme};
+use crate::draw::{Color, Item, Step, Theme};
+use std::rc::Rc;
 use crate::font::{Font, Fonts, CODE, CODE_BOLD, WRITING};
 
 pub const LINE: f64 = 30.0;
@@ -54,6 +55,8 @@ struct Sign {
     link: Option<usize>,
     /// a line ends here whatever its length
     ends: bool,
+    /// not a character but something drawn (a formula), as wide as the advance
+    mark: Option<Rc<Vec<Item>>>,
 }
 
 pub struct Layout<'a> {
@@ -61,10 +64,11 @@ pub struct Layout<'a> {
     pub theme: Theme,
     pub width: f64,
     links: &'a [String],
+    math: katex_native::katex::KatexContext,
 }
 
 pub fn lay(page: &Page, fonts: &Fonts, theme: Theme, width: f64) -> Vec<Row> {
-    let layout = Layout { fonts, theme, width, links: &page.links };
+    let layout = Layout { fonts, theme, width, links: &page.links, math: katex_native::katex::KatexContext::default() };
     layout.blocks(&page.blocks, width, false)
 }
 
@@ -85,6 +89,10 @@ impl<'a> Layout<'a> {
 
     fn block(&self, block: &Block, width: f64) -> Vec<Row> {
         match block {
+            Block::Paragraph(inlines) if matches!(inlines.as_slice(), [Inline::Math(source)] if source.starts_with('\u{0}')) => match &inlines[0] {
+                Inline::Math(source) => self.display(&source[1..], width),
+                _ => unreachable!(),
+            },
             Block::Paragraph(inlines) => self.writing(inlines, width, Hand { size: TEXT, color: self.theme.ink, bold: false }, 1),
             Block::Heading(level, inlines) => {
                 let (size, lines) = match level {
@@ -253,7 +261,28 @@ impl<'a> Layout<'a> {
         for inline in inlines {
             let (text, style) = match inline {
                 Inline::Text(text, style) => (text.as_str(), *style),
-                Inline::Math(source) => (source.trim_start_matches('\u{0}'), Style { code: true, ..Style::default() }),
+                Inline::Math(source) => {
+                    let source = source.trim_start_matches('\u{0}');
+                    if let Some((items, wide, _, _)) = self.formula(source, false, hand.size, hand.color) {
+                        signs.push(Sign {
+                            character: '\u{fffc}',
+                            font: Font::Hand,
+                            glyph: 0,
+                            advance: wide,
+                            size: hand.size,
+                            color: hand.color,
+                            bold: false,
+                            slant: false,
+                            strike: false,
+                            link: None,
+                            ends: false,
+                            mark: Some(Rc::new(items)),
+                        });
+                        continue;
+                    }
+                    // (what cannot be set is shown as it was written)
+                    (source, Style { code: true, ..Style::default() })
+                }
                 Inline::Break => {
                     if let Some(last) = signs.last_mut() {
                         let last: &mut Sign = last;
@@ -281,6 +310,7 @@ impl<'a> Layout<'a> {
                     strike: style.strike,
                     link: style.link,
                     ends: false,
+                    mark: None,
                 });
             }
         }
@@ -342,7 +372,13 @@ impl<'a> Layout<'a> {
         let mut index = 0;
         while index < signs.len() {
             let first = &signs[index];
-            let same = |sign: &Sign| sign.font == first.font && sign.size == first.size && sign.color == first.color && sign.bold == first.bold && sign.slant == first.slant && sign.strike == first.strike && sign.link == first.link;
+            if let Some(mark) = &first.mark {
+                items.extend(mark.iter().cloned().map(|item| item.moved(at, y)));
+                at += first.advance;
+                index += 1;
+                continue;
+            }
+            let same = |sign: &Sign| sign.mark.is_none() && sign.font == first.font && sign.size == first.size && sign.color == first.color && sign.bold == first.bold && sign.slant == first.slant && sign.strike == first.strike && sign.link == first.link;
             let mut end = index;
             let mut wide = 0.0;
             while end < signs.len() && same(&signs[end]) {
@@ -374,6 +410,66 @@ impl<'a> Layout<'a> {
             index = end;
         }
         items
+    }
+
+    /// A formula, set by KaTeX (in Rust: katex-rs, and katex-native for where
+    /// each mark goes): its marks from the left end of the line it stands
+    /// on, how wide it is, and how far it reaches above and below that line.
+    fn formula(&self, source: &str, display: bool, size: f64, color: Color) -> Option<(Vec<Item>, f64, f64, f64)> {
+        let layout = katex_native::layout(&self.math, source, display).ok()?;
+        let ink = |given: Option<katex_native::Color>| given.map_or(color, |given| Color(given.r, given.g, given.b));
+        let mut items = Vec::new();
+        for item in &layout.items {
+            match item {
+                katex_native::Item::Text { x, y, text, font, size: scale, color } => {
+                    let font = Font::of_math(*font);
+                    let glyphs: Vec<u16> = text.chars().map(|character| self.fonts.pick(&[font], character).1).collect();
+                    let wide = glyphs.iter().map(|glyph| self.fonts.advance(font, *glyph) * scale * size).sum();
+                    items.push(Item::Glyphs { x: x * size, y: y * size, font, size: scale * size, color: ink(*color), bold: false, slant: false, pitch: None, glyphs, text: text.clone(), width: wide });
+                }
+                katex_native::Item::Rect { x, y, width, height, color } => items.push(Item::Fill { x: x * size, y: y * size, width: width * size, height: height * size, color: ink(*color) }),
+                katex_native::Item::Line { from, to, thickness, color } => items.push(Item::Line { x1: from.0 * size, y1: from.1 * size, x2: to.0 * size, y2: to.1 * size, width: thickness * size, color: ink(*color) }),
+                katex_native::Item::Path { commands, clip, color } => {
+                    let steps = commands
+                        .iter()
+                        .map(|command| match command {
+                            katex_native::PathCommand::MoveTo(x, y) => Step::Move(x * size, y * size),
+                            katex_native::PathCommand::LineTo(x, y) => Step::Line(x * size, y * size),
+                            katex_native::PathCommand::CubicTo(x1, y1, x2, y2, x, y) => Step::Curve(x1 * size, y1 * size, x2 * size, y2 * size, x * size, y * size),
+                            katex_native::PathCommand::Close => Step::Close,
+                        })
+                        .collect();
+                    items.push(Item::Shape { steps, clip: Some((clip.x * size, clip.y * size, clip.width * size, clip.height * size)), color: ink(*color) });
+                }
+                _ => {}
+            }
+        }
+        Some((items, layout.width * size, layout.height * size, layout.depth * size))
+    }
+
+    /// A formula on lines of its own, on squared paper: as many lines as it
+    /// is tall, and made smaller if it is wider than the page.
+    fn display(&self, source: &str, width: f64) -> Vec<Row> {
+        const INSET: f64 = 10.0;
+        let mut size = 21.0;
+        let Some((mut items, mut wide, mut above, mut below)) = self.formula(source, true, size, self.theme.ink) else {
+            return self.code(source, width);
+        };
+        if wide > width - 2.0 * INSET {
+            size *= (width - 2.0 * INSET) / wide;
+            match self.formula(source, true, size, self.theme.ink) {
+                Some(smaller) => (items, wide, above, below) = smaller,
+                None => return self.code(source, width),
+            }
+        }
+        let _ = wide;
+        let lines = (((above + below + 8.0) / LINE).ceil() as u32).max(1);
+        // (a formula of one line stands on the rule; a taller one is in the middle of its lines)
+        let foot = if lines == 1 { FOOT } else { (lines as f64 * LINE - 1.0 - (above + below)) / 2.0 + above };
+        let squares = ((width - 1.0) / LINE).floor().max(4.0);
+        let mut all = self.squares_of(squares, lines);
+        all.extend(items.into_iter().map(|item| item.moved(INSET, foot)));
+        vec![Row { lines, items: all, blank: false, keep: false }]
     }
 
     /// Code, on squared paper: three characters to a square, a row for each
@@ -444,10 +540,14 @@ impl<'a> Layout<'a> {
 
     /// The lines down a row of squared paper, from the rule above it to its own.
     fn squares(&self, squares: f64) -> Vec<Item> {
+        self.squares_of(squares, 1)
+    }
+
+    fn squares_of(&self, squares: f64, lines: u32) -> Vec<Item> {
         (0..=squares as usize)
             .map(|index| {
                 let x = index as f64 * LINE + 0.5;
-                Item::Line { x1: x, y1: -1.0, x2: x, y2: LINE - 1.0, width: 1.0, color: self.theme.rule }
+                Item::Line { x1: x, y1: -1.0, x2: x, y2: lines as f64 * LINE - 1.0, width: 1.0, color: self.theme.rule }
             })
             .collect()
     }

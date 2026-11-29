@@ -14,6 +14,8 @@ wasm-bindgen = "=0.2.100"
 ttf-parser = { version = "=0.25.1", default-features = false, features = ["std"] }
 pulldown-cmark = { version = "=0.13.0", default-features = false }
 miniz_oxide = "=0.8.9"
+# Math: KaTeX, in Rust (katex-rs), and where each of its marks goes (katex-native).
+katex-native = "=0.1.1"
 
 [profile.release]
 opt-level = 3

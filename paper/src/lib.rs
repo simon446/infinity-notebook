@@ -70,6 +70,19 @@ pub fn lay(markdown: &str, width: f64) -> String {
                     }
                     out.push_str("]]");
                 }
+                Item::Shape { steps, clip, color } => {
+                    let mut path = String::new();
+                    for step in steps {
+                        match step {
+                            draw::Step::Move(x, y) => write!(path, "M{} {}", n(*x), n(*y)).unwrap(),
+                            draw::Step::Line(x, y) => write!(path, "L{} {}", n(*x), n(*y)).unwrap(),
+                            draw::Step::Curve(x1, y1, x2, y2, x, y) => write!(path, "C{} {} {} {} {} {}", n(*x1), n(*y1), n(*x2), n(*y2), n(*x), n(*y)).unwrap(),
+                            draw::Step::Close => path.push('Z'),
+                        }
+                    }
+                    let clip = clip.map_or("null".to_string(), |(x, y, width, height)| format!("[{},{},{},{}]", n(x), n(y), n(width), n(height)));
+                    write!(out, "[\"p\",{},{},{}]", quoted(&path), clip, color.0).unwrap();
+                }
                 Item::Line { x1, y1, x2, y2, width, color } => write!(out, "[\"l\",{},{},{},{},{},{}]", n(*x1), n(*y1), n(*x2), n(*y2), n(*width), color.0).unwrap(),
                 Item::Fill { x, y, width, height, color } => write!(out, "[\"f\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), color.0).unwrap(),
                 Item::Link { x, y, width, height, to } => write!(out, "[\"a\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(to)).unwrap(),
@@ -79,4 +92,11 @@ pub fn lay(markdown: &str, width: f64) -> String {
     }
     out.push(']');
     out
+}
+
+/// The fonts a page may be written in, in the order its marks number them:
+/// each is the file www/type/<name>.ttf.
+#[wasm_bindgen]
+pub fn fonts() -> String {
+    font::Font::all().iter().map(|font| font.name()).collect::<Vec<_>>().join(",")
 }

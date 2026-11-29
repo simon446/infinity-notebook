@@ -7,12 +7,21 @@ import init, * as paper from "./paper-pkg/infinity_paper.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const LINE = 30;
-// (as the engine numbers them: font.rs, and the colours a mark is for)
-const FONTS = ["Paper Hand", "Paper Mono", "Paper Mono Bold", "Paper Relief", "Paper Relief Bold"];
+// (the colours a mark is for, as the engine numbers them)
 const COLOURS = ["var(--ink)", "var(--faded-ink)", "var(--rule)", "var(--accent)"];
+// The fonts, as the engine numbers them: the very files it measures, each
+// fetched when something is first written in it.
+let FONTS = [];
 
 let loading;
-export const ready = () => (loading ??= init());
+export const ready = () =>
+  (loading ??= init().then(() => {
+    FONTS = paper.fonts().split(",").map((name) => {
+      const family = `Paper ${name}`;
+      document.fonts.add(new FontFace(family, `url(${new URL(`./type/${name}.ttf`, document.baseURI).href})`));
+      return family;
+    });
+  }));
 
 const make = (name, attributes = {}) => {
   const element = document.createElementNS(SVG, name);
@@ -49,6 +58,11 @@ export function draw(holder, markdown, width) {
       } else if (kind === "f") {
         const [, x, y, wide, high, colour] = item;
         row.append(make("rect", { x, y, width: wide, height: high, fill: COLOURS[colour] }));
+      } else if (kind === "p") {
+        const [, path, clip, colour] = item;
+        const shape = make("path", { d: path, fill: COLOURS[colour] });
+        if (clip) shape.setAttribute("clip-path", `xywh(${clip.map((value) => `${value}px`).join(" ")})`), shape.setAttribute("style", `clip-path: xywh(${clip.map((value) => `${value}px`).join(" ")})`);
+        row.append(shape);
       } else if (kind === "a") {
         const [, x, y, wide, high, to] = item;
         const link = make("a", { href: to });

@@ -2,7 +2,7 @@
 //! the file depends on when or where it is made (no dates, no random
 //! names), so the same page is always the same file.
 
-use crate::draw::{Color, Item, Theme};
+use crate::draw::{Color, Item, Step, Theme};
 use crate::font::{Font, Fonts};
 use crate::layout::{Row, LINE};
 use std::collections::BTreeMap;
@@ -71,6 +71,12 @@ fn number(value: f64) -> String {
     }
 }
 
+/// (thousandths, for the outlines of small shapes)
+fn fine(value: f64) -> String {
+    let thousandths = (value * 1000.0).round() / 1000.0;
+    format!("{thousandths}")
+}
+
 fn colour(color: Color) -> String {
     format!("{} {} {}", number(color.0 as f64 / 255.0), number(color.1 as f64 / 255.0), number(color.2 as f64 / 255.0))
 }
@@ -110,6 +116,22 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str) -> Vec<u8> 
                     }
                     Item::Fill { x, y, width, height, color } => {
                         writeln!(out, "{} rg {} {} {} {} re f", colour(color), number(x), number(y), number(width), number(height)).unwrap();
+                    }
+                    Item::Shape { steps, clip, color } => {
+                        out.push_str("q ");
+                        if let Some((x, y, width, height)) = clip {
+                            write!(out, "{} {} {} {} re W n ", number(x), number(y), number(width), number(height)).unwrap();
+                        }
+                        write!(out, "{} rg", colour(color)).unwrap();
+                        for step in steps {
+                            match step {
+                                Step::Move(x, y) => write!(out, " {} {} m", fine(x), fine(y)).unwrap(),
+                                Step::Line(x, y) => write!(out, " {} {} l", fine(x), fine(y)).unwrap(),
+                                Step::Curve(x1, y1, x2, y2, x, y) => write!(out, " {} {} {} {} {} {} c", fine(x1), fine(y1), fine(x2), fine(y2), fine(x), fine(y)).unwrap(),
+                                Step::Close => out.push_str(" h"),
+                            }
+                        }
+                        out.push_str(" f Q\n");
                     }
                     Item::Link { x, y, width, height, to } => here.push((x, y, width, height, to)),
                     Item::Glyphs { x, y, font, size, color, bold, slant, pitch, glyphs, text, .. } => {

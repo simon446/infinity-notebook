@@ -10,10 +10,18 @@ pub enum Font {
     MonoBold,
     Relief,
     ReliefBold,
+    /// one of the fonts math is set in (those of KaTeX: which of katex_native::FONTS)
+    Math(u8),
 }
 
 impl Font {
-    pub const ALL: [Font; 5] = [Font::Hand, Font::Mono, Font::MonoBold, Font::Relief, Font::ReliefBold];
+    const OWN: [Font; 5] = [Font::Hand, Font::Mono, Font::MonoBold, Font::Relief, Font::ReliefBold];
+
+    pub fn all() -> Vec<Font> {
+        let mut all = Font::OWN.to_vec();
+        all.extend((0..katex_native::FONTS.len()).map(|index| Font::Math(index as u8)));
+        all
+    }
 
     pub fn data(self) -> &'static [u8] {
         match self {
@@ -22,22 +30,34 @@ impl Font {
             Font::MonoBold => include_bytes!("../../www/type/ComicMono-Bold.ttf"),
             Font::Relief => include_bytes!("../../www/type/ComicRelief-Regular.ttf"),
             Font::ReliefBold => include_bytes!("../../www/type/ComicRelief-Bold.ttf"),
+            Font::Math(index) => katex_native::FONTS[index as usize].data,
         }
     }
 
     /// Its name in a PDF, and in the page's style sheet.
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> String {
         match self {
-            Font::Hand => "Handlee-Regular",
-            Font::Mono => "ComicMono",
-            Font::MonoBold => "ComicMono-Bold",
-            Font::Relief => "ComicRelief-Regular",
-            Font::ReliefBold => "ComicRelief-Bold",
+            Font::Hand => "Handlee-Regular".to_string(),
+            Font::Mono => "ComicMono".to_string(),
+            Font::MonoBold => "ComicMono-Bold".to_string(),
+            Font::Relief => "ComicRelief-Regular".to_string(),
+            Font::ReliefBold => "ComicRelief-Bold".to_string(),
+            Font::Math(index) => katex_native::FONTS[index as usize].postscript_name(),
         }
     }
 
     pub fn index(self) -> usize {
-        Font::ALL.iter().position(|font| *font == self).unwrap()
+        match self {
+            Font::Math(index) => Font::OWN.len() + index as usize,
+            own => Font::OWN.iter().position(|font| *font == own).unwrap(),
+        }
+    }
+
+    /// The font of math that a mark of a formula asks for.
+    pub fn of_math(font: katex_native::Font) -> Font {
+        let fonts = katex_native::FONTS;
+        let found = fonts.iter().position(|file| file.font == font).or_else(|| fonts.iter().position(|file| file.font.family == font.family)).unwrap_or(0);
+        Font::Math(found as u8)
     }
 }
 
@@ -52,7 +72,7 @@ pub struct Fonts {
 
 impl Fonts {
     pub fn new() -> Fonts {
-        Fonts { faces: Font::ALL.iter().map(|font| Face::parse(font.data(), 0).expect("a font of the notebook")).collect() }
+        Fonts { faces: Font::all().iter().map(|font| Face::parse(font.data(), 0).expect("a font of the notebook")).collect() }
     }
 
     pub fn face(&self, font: Font) -> &Face<'static> {

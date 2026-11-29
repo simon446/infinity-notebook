@@ -18,6 +18,14 @@ impl Theme {
     pub const PAPER: Theme = Theme { ink: Color(0, 0, 0), faded: Color(0x44, 0x44, 0x44), rule: Color(0xb9, 0xc3, 0xd2), accent: Color(0, 0, 0) };
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Step {
+    Move(f64, f64),
+    Line(f64, f64),
+    Curve(f64, f64, f64, f64, f64, f64),
+    Close,
+}
+
 #[derive(Clone, Debug)]
 pub enum Item {
     /// Glyphs of one font written from (x, y), y being the line they stand on.
@@ -37,6 +45,8 @@ pub enum Item {
     },
     Line { x1: f64, y1: f64, x2: f64, y2: f64, width: f64, color: Color },
     Fill { x: f64, y: f64, width: f64, height: f64, color: Color },
+    /// An outline, filled; what of it is outside `clip` (x, y, width, height) is not drawn.
+    Shape { steps: Vec<Step>, clip: Option<(f64, f64, f64, f64)>, color: Color },
     Link { x: f64, y: f64, width: f64, height: f64, to: String },
 }
 
@@ -46,6 +56,29 @@ impl Item {
             Item::Glyphs { x, y, .. } | Item::Fill { x, y, .. } | Item::Link { x, y, .. } => {
                 *x += by_x;
                 *y += by_y;
+            }
+            Item::Shape { steps, clip, .. } => {
+                for step in steps.iter_mut() {
+                    match step {
+                        Step::Move(x, y) | Step::Line(x, y) => {
+                            *x += by_x;
+                            *y += by_y;
+                        }
+                        Step::Curve(x1, y1, x2, y2, x, y) => {
+                            *x1 += by_x;
+                            *x2 += by_x;
+                            *x += by_x;
+                            *y1 += by_y;
+                            *y2 += by_y;
+                            *y += by_y;
+                        }
+                        Step::Close => {}
+                    }
+                }
+                if let Some((x, y, _, _)) = clip {
+                    *x += by_x;
+                    *y += by_y;
+                }
             }
             Item::Line { x1, y1, x2, y2, .. } => {
                 *x1 += by_x;
