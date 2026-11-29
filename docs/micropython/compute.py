@@ -216,15 +216,10 @@ for _name in ("pi", "e", "sqrt", "sin", "cos", "tan", "floor", "ceil", "log", "e
 
 
 def __begin():
-    """A page's program starts here: nothing of its own yet, and chance that is the same every time."""
+    """A page's program starts here: with nothing of its own yet."""
     global space, _count
     space = dict(_API)
     _count = 0
-    try:
-        import random
-        random.seed(1)
-    except Exception:
-        pass
 
 
 def __cell(payload):
@@ -232,6 +227,14 @@ def __cell(payload):
     global out, _positions, _cell
     asked = json.loads(payload)
     _positions, _cell = asked["values"], asked["cell"]
+    # Chance is the same every time the page is opened, and its own for
+    # every program: each block starts from a number made of the program
+    # up to and with that block.
+    try:
+        import random
+        random.seed(asked["seed"])
+    except Exception:
+        pass
     out, error = [], None
     printed[:] = []
     drawn[:] = []
