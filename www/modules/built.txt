@@ -2,5 +2,9 @@ Built by tools/build-modules.sh with:
 rustc 1.97.0 (2d8144b78 2026-07-07)
 wasm-pack 0.15.1
 
+e7a8c1488572b84ea583ba40002fe4ce16b5e429d6c2fe0bb51785ce0b9fd86c  paper-diagrams/infinity_paper_diagrams.js
+66e8b4d220d395fa8e0b552ab699aa45d7640e0bf62b9f38e077e3f8429c67a8  paper-diagrams/infinity_paper_diagrams_bg.wasm
 fc8a9a9f25355410c8db783cfec58eb57beb200814a4552dbe86317bc6bb0210  paper-math/infinity_paper_math.js
 51daaed806271a53ced365365003994975f2e460fd3cb3ef26b82e211233dec2  paper-math/infinity_paper_math_bg.wasm
+
+(paper-diagrams: as compiled, before the last pass that makes it smaller)
