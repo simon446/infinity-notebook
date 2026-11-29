@@ -220,6 +220,22 @@ markdownIt.core.ruler.push("tasks_and_callouts", (state) => {
     }
   }
 });
+// The mark that ends a proof (a filled or an empty square at the end of a
+// paragraph) stands at the right of the paragraph's last line, as in print:
+// on that line if there is room, and under it if there is not.
+markdownIt.core.ruler.push("end_of_proof", (state) => {
+  for (const token of state.tokens) {
+    const last = token.type === "inline" ? token.children[token.children.length - 1] : undefined;
+    const mark = last?.type === "text" ? /\s*([\u220E\u25A0\u25A1\u25AE])$/u.exec(last.content) : null;
+    if (!mark || mark.index === 0 && token.children.length === 1) continue;
+    last.content = last.content.slice(0, mark.index);
+    const end = new state.Token("end_of_proof", "span", 0);
+    end.content = mark[1];
+    token.children.push(end);
+  }
+});
+rules.end_of_proof = (tokens, index) => `<span class="qed">${escapeHtml(tokens[index].content)}</span>`;
+
 rules.callout_title = (tokens, index) => `<p class="callout-title">${escapeHtml(tokens[index].content)}</p>\n`;
 
 /** The page's first large heading, if it has one. */

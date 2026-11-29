@@ -262,6 +262,13 @@ function inCells(piece) {
 
 /** Pads what is not whole cells wide (a fraction, a root, a power) up to whole cells. */
 function wholeCells(piece) {
+  // A sign wider than the cell it was given (three dots in a row, a long
+  // arrow) takes as many cells as it needs.
+  for (const sign of piece.querySelectorAll(".katex-html .cell")) {
+    const cells = [...sign.textContent].length;
+    sign.style.width = `${cells * CELL}px`;
+    if (sign.scrollWidth > sign.clientWidth + 1) sign.style.width = `${Math.ceil(sign.scrollWidth / CELL) * CELL}px`;
+  }
   const rows = [...piece.querySelectorAll(".katex-html .katex-base, .katex-html .mtable .vlist > span > .mord")];
   for (const row of rows) {
     for (const part of row.children) {
