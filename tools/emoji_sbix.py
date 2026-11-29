@@ -41,9 +41,12 @@ for name in order:
             buf = io.BytesIO(); im.save(buf, 'PNG', optimize=True); png = buf.getvalue()
         bottom = (m.BearingY - m.height) * scale
         st.glyphs[name] = SbixGlyph(glyphName=name, graphicType='png ', imageData=png, originOffsetX=round(m.BearingX * scale), originOffsetY=round(bottom))
-        # an outline the size of the picture, for the browser to lay it out by (it is not drawn)
+        # An outline the size of the picture, for the browser to lay it out
+        # by (it is not drawn). It stands on the glyph's origin: Apple's
+        # browsers place the picture from the outline's lower left corner
+        # and others from the origin, and so the two agree.
         u = upem / ppem
-        x0, y0, x1, y1 = round(m.BearingX * u), round((m.BearingY - m.height) * u), round((m.BearingX + m.width) * u), round(m.BearingY * u)
+        x0, y0, x1, y1 = 0, 0, round(m.width * u), round(m.height * u)
         g.numberOfContours = 1
         g.coordinates = GlyphCoordinates([(x0, y0), (x0, y1), (x1, y1), (x1, y0)])
         g.flags = bytearray([1, 1, 1, 1]); g.endPtsOfContours = [3]; g.program = __import__('fontTools.ttLib.tables.ttProgram', fromlist=['Program']).Program(); g.program.fromBytecode(b'')
