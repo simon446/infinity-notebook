@@ -61,6 +61,8 @@ async function build() {
   for (const file of paperFiles) copy(path.join("..", "paper", "pkg", file), path.join(paperFolder, file));
   // (the fonts it measures, for the screen to draw with)
   copy("type", "type");
+  // (and the pictures emoji are)
+  copy("emoji", "emoji");
 
   // The page's script is split: the libraries for diagrams and coloured
   // code go in files of their own, fetched only by pages that need them.

@@ -596,6 +596,7 @@ dependencies = [
  "katex-native",
  "mermaid-core",
  "miniz_oxide 0.8.9",
+ "png",
  "pulldown-cmark",
  "ttf-parser",
  "wasm-bindgen",

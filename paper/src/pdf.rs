@@ -91,7 +91,9 @@ fn text(value: &str) -> String {
     out
 }
 
-pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str) -> Vec<u8> {
+/// `pictures` are the emoji a page has, each as the PNG file it is (www/emoji).
+pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+    let mut shown: BTreeMap<String, usize> = BTreeMap::new();
     let sheets = sheets(rows);
     let mut used: BTreeMap<Font, Used> = BTreeMap::new();
     let mut contents: Vec<String> = Vec::new();
@@ -146,6 +148,14 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str) -> Vec<u8> 
                         out.push_str(" f Q\n");
                     }
                     Item::Link { x, y, width, height, to } => here.push((x, y, width, height, to)),
+                    Item::Picture { x, y, width, height, name } => {
+                        if pictures.contains_key(&name) {
+                            let next = shown.len();
+                            let number_of = *shown.entry(name).or_insert(next);
+                            // (a picture fills a square of one by one, bottom up: stretched and turned over into its place)
+                            writeln!(out, "q {} 0 0 {} {} {} cm /P{} Do Q", fine(width), fine(-height), fine(x), fine(y + height), number_of).unwrap();
+                        }
+                    }
                     Item::Glyphs { x, y, font, size, color, bold, slant, pitch, glyphs, text, .. } => {
                         let entry = used.entry(font).or_insert_with(|| Used { glyphs: BTreeMap::new() });
                         for (glyph, character) in glyphs.iter().zip(text.chars()) {
@@ -261,7 +271,23 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str) -> Vec<u8> 
     for (font, id) in &font_ids {
         write!(resources, " /F{} {id} 0 R", font.index()).unwrap();
     }
-    resources.push_str(" >> >>");
+    resources.push_str(" >>");
+    // The pictures: each its colours, and apart from them how much of it shows through.
+    let mut picture_ids: Vec<(usize, usize)> = Vec::new();
+    for (name, number_of) in &shown {
+        let Some((wide, tall, colours, cover)) = picture(&pictures[name]) else { continue };
+        let mask = object(&mut file, &stream(&format!("/Type /XObject /Subtype /Image /Width {wide} /Height {tall} /ColorSpace /DeviceGray /BitsPerComponent 8 "), &cover));
+        let id = object(&mut file, &stream(&format!("/Type /XObject /Subtype /Image /Width {wide} /Height {tall} /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask {mask} 0 R "), &colours));
+        picture_ids.push((*number_of, id));
+    }
+    if !picture_ids.is_empty() {
+        resources.push_str(" /XObject <<");
+        for (number_of, id) in &picture_ids {
+            write!(resources, " /P{number_of} {id} 0 R").unwrap();
+        }
+        resources.push_str(" >>");
+    }
+    resources.push_str(" >>");
     let resources = object(&mut file, resources.as_bytes());
 
     let mut kids = Vec::new();
@@ -300,3 +326,41 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str) -> Vec<u8> 
     file
 }
 
+
+/// A PNG file as a PDF wants it: its size, its colours (three bytes a dot), and its cover (one).
+fn picture(file: &[u8]) -> Option<(u32, u32, Vec<u8>, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut dots = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut dots).ok()?;
+    let dots = &dots[..info.buffer_size()];
+    let count = (info.width * info.height) as usize;
+    let (mut colours, mut cover) = (Vec::with_capacity(count * 3), Vec::with_capacity(count));
+    match info.color_type {
+        png::ColorType::Rgba => {
+            for dot in dots.chunks_exact(4) {
+                colours.extend_from_slice(&dot[..3]);
+                cover.push(dot[3]);
+            }
+        }
+        png::ColorType::Rgb => {
+            colours.extend_from_slice(dots);
+            cover.resize(count, 255);
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for dot in dots.chunks_exact(2) {
+                colours.extend_from_slice(&[dot[0], dot[0], dot[0]]);
+                cover.push(dot[1]);
+            }
+        }
+        png::ColorType::Grayscale => {
+            for dot in dots {
+                colours.extend_from_slice(&[*dot, *dot, *dot]);
+            }
+            cover.resize(count, 255);
+        }
+        _ => return None,
+    }
+    Some((info.width, info.height, colours, cover))
+}

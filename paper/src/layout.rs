@@ -115,7 +115,8 @@ impl<'a> Layout<'a> {
             Block::Code { language, text } if language == "mermaid" => match crate::diagram::draw(text, self.fonts, self.theme) {
                 Some(drawing) => {
                     // As it is drawn, or smaller to go on the page; in the middle, on whole lines.
-                    let scale = (width / drawing.width).min(1.0);
+                    // (and no taller than a sheet: it is not cut in two)
+                    let scale = (width / drawing.width).min(30.0 * LINE / drawing.height).min(1.0);
                     let (wide, tall) = (drawing.width * scale, drawing.height * scale);
                     let lines = ((tall + 10.0) / LINE).ceil().max(1.0) as u32;
                     let items = drawing.placed(scale, (width - wide) / 2.0, (lines as f64 * LINE - tall) / 2.0);
@@ -240,7 +241,7 @@ impl<'a> Layout<'a> {
                 let empty = Vec::new();
                 let cell = cells.get(index).unwrap_or(&empty);
                 for (line, written) in self.writing(cell, wide[index], hand(bold), 1).into_iter().enumerate() {
-                    let used: f64 = written.items.iter().map(|item| if let Item::Glyphs { width, .. } = item { *width } else { 0.0 }).sum();
+                    let used: f64 = written.items.iter().map(|item| match item { Item::Glyphs { width, .. } | Item::Picture { width, .. } => *width, _ => 0.0 }).sum();
                     let spare = wide[index] - used;
                     let shift = match sides.get(index) {
                         Some(0) => spare / 2.0,
@@ -305,7 +306,17 @@ impl<'a> Layout<'a> {
             let bold = hand.bold || style.bold;
             let fonts: &[Font] = if !style.code { &WRITING } else if bold { &CODE_BOLD } else { &CODE };
             let size = if style.code { (hand.size * 16.0 / TEXT).round() } else { hand.size };
-            for character in text.chars() {
+            let characters: Vec<char> = text.chars().collect();
+            let mut index = 0;
+            while index < characters.len() {
+                if let Some((length, name)) = crate::emoji::at(&characters, index) {
+                    let picture = Item::Picture { x: 0.0, y: -crate::emoji::ABOVE * size, width: crate::emoji::WIDE * size, height: crate::emoji::TALL * size, name };
+                    signs.push(Sign { character: '\u{fffc}', font: Font::Hand, glyph: 0, advance: crate::emoji::WIDE * size, size, color: hand.color, bold: false, slant: false, strike: false, link: style.link, ends: false, mark: Some(Rc::new(vec![picture])) });
+                    index += length;
+                    continue;
+                }
+                let character = characters[index];
+                index += 1;
                 let character = if character == '\n' || character == '\t' { ' ' } else { character };
                 let (font, glyph) = self.fonts.pick(fonts, character);
                 signs.push(Sign {
@@ -490,12 +501,32 @@ impl<'a> Layout<'a> {
         let room = (squares * 3.0) as usize;
         let mut rows = Vec::new();
         for line in text.trim_end_matches('\n').split('\n') {
+            // What is in each cell: a character, or an emoji, which takes two.
             let characters: Vec<char> = line.chars().map(|character| if character == '\t' { ' ' } else { character }).collect();
+            let mut cells: Vec<(char, Option<String>)> = Vec::new();
+            let mut index = 0;
+            while index < characters.len() {
+                match crate::emoji::at(&characters, index) {
+                    Some((length, name)) => {
+                        cells.push(('\u{fffc}', Some(name)));
+                        cells.push(('\u{fffc}', None));
+                        index += length;
+                    }
+                    None => {
+                        cells.push((characters[index], None));
+                        index += 1;
+                    }
+                }
+            }
             let mut start = 0;
             loop {
                 let inset = if start == 0 { 0 } else { 3 };
                 // (the last two cells of a line are left for the mark that says it goes on)
-                let end = if characters.len() - start <= room - inset { characters.len() } else { start + room - inset - 2 };
+                let mut end = if cells.len() - start <= room - inset { cells.len() } else { start + room - inset - 2 };
+                // (an emoji is not cut in two)
+                if end < cells.len() && end > start + 1 && cells[end].0 == '\u{fffc}' && cells[end].1.is_none() {
+                    end -= 1;
+                }
                 let mut items = self.squares(squares);
                 let ink = self.theme.faded;
                 let stroke = |x1: f64, y1: f64, x2: f64, y2: f64| Item::Line { x1, y1, x2, y2, width: 1.5, color: ink };
@@ -504,7 +535,7 @@ impl<'a> Layout<'a> {
                     let tip = 3.0 * CELL - 2.0;
                     items.extend([stroke(12.0, 8.0, 12.0, 21.0), stroke(12.0, 21.0, tip, 21.0), stroke(tip - 5.0, 17.0, tip, 21.0), stroke(tip - 5.0, 25.0, tip, 21.0)]);
                 }
-                if end < characters.len() {
+                if end < cells.len() {
                     // goes on in the line below: from where it stops, down and back
                     let from = (inset + end - start) as f64 * CELL + 3.0;
                     items.extend([stroke(from + 12.0, 9.0, from + 12.0, 21.0), stroke(from + 12.0, 21.0, from, 21.0), stroke(from + 5.0, 17.0, from, 21.0), stroke(from + 5.0, 25.0, from, 21.0)]);
@@ -513,11 +544,22 @@ impl<'a> Layout<'a> {
                 // (runs of one font: nearly always all of it)
                 let mut from = start;
                 while from < end {
-                    let (font, _) = self.fonts.pick(&CODE, characters[from]);
+                    let place = x + (from - start) as f64 * CELL;
+                    if cells[from].0 == '\u{fffc}' {
+                        if let Some(name) = &cells[from].1 {
+                            // (two cells wide, and as tall as that makes it)
+                            let wide = 2.0 * CELL;
+                            let size = wide / crate::emoji::WIDE;
+                            items.push(Item::Picture { x: place, y: FOOT - crate::emoji::ABOVE * size - 1.0, width: wide, height: crate::emoji::TALL * size, name: name.clone() });
+                        }
+                        from += 1;
+                        continue;
+                    }
+                    let (font, _) = self.fonts.pick(&CODE, cells[from].0);
                     let mut to = from;
                     let mut glyphs = Vec::new();
-                    while to < end {
-                        let (other, glyph) = self.fonts.pick(&CODE, characters[to]);
+                    while to < end && cells[to].0 != '\u{fffc}' {
+                        let (other, glyph) = self.fonts.pick(&CODE, cells[to].0);
                         if other != font {
                             break;
                         }
@@ -525,7 +567,7 @@ impl<'a> Layout<'a> {
                         to += 1;
                     }
                     items.push(Item::Glyphs {
-                        x: x + (from - start) as f64 * CELL,
+                        x: place,
                         y: FOOT,
                         font,
                         size: CODE_SIZE,
@@ -534,14 +576,14 @@ impl<'a> Layout<'a> {
                         slant: false,
                         pitch: Some(CELL),
                         glyphs,
-                        text: characters[from..to].iter().collect(),
+                        text: cells[from..to].iter().map(|cell| cell.0).collect(),
                         width: (to - from) as f64 * CELL,
                     });
                     from = to;
                 }
                 rows.push(Row { lines: 1, items, blank: false, keep: false });
                 start = end;
-                if start >= characters.len() {
+                if start >= cells.len() {
                     break;
                 }
             }

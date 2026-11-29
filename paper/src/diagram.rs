@@ -4,7 +4,7 @@
 
 use crate::draw::{Color, Item, Step, Theme};
 use crate::font::{Font, Fonts, WRITING};
-use mermaid_core::ast::flowchart::{ArrowEnd, LineStyle, NodeShape};
+use mermaid_core::ast::flowchart::{ArrowEnd, Direction, LineStyle, NodeShape};
 use mermaid_core::font::FontProvider;
 use mermaid_core::layout::flowchart::{layout_flowchart, PositionedGraph};
 use mermaid_core::layout::text_measure::TextMeasurer;
@@ -27,14 +27,11 @@ pub fn draw(source: &str, fonts: &Fonts, theme: Theme) -> Option<Drawing> {
     }
     let ast = parse_flowchart(source).ok()?;
     let provider = FontProvider::from_bytes(Font::Hand.data().to_vec()).ok()?;
-    let measurer = TextMeasurer::new(provider.font_ref().ok()?, TEXT as f32);
+    // (the measurer's size is the height of a line of the font, not its em: Handlee's is a third more)
+    let face = fonts.face(Font::Hand);
+    let tall = (face.ascender() as f64 - face.descender() as f64) / face.units_per_em() as f64;
+    let measurer = TextMeasurer::new(provider.font_ref().ok()?, (TEXT * tall) as f32);
     let graph = layout_flowchart(&ast, &measurer).ok()?;
-    let mut graph = graph;
-    // (a label is as wide as it was measured: broken where the layout broke it)
-    for node in &mut graph.nodes {
-        let label = node.label.trim().trim_matches('"').to_string();
-        node.label = if label.contains('\n') || label.contains("<br") { label } else { measurer.wrap_text(&label, mermaid_core::layout::flowchart::types::MAX_NODE_TEXT_WIDTH) };
-    }
     Some(flowchart(&graph, fonts, theme))
 }
 
@@ -52,16 +49,18 @@ fn flowchart(graph: &PositionedGraph, fonts: &Fonts, theme: Theme) -> Drawing {
             continue;
         }
         let width = if edge.line_style == LineStyle::Thick { 3.0 } else { 1.5 };
-        items.push(Item::Stroke { steps: basis(&edge.points), width, color: ink, dashed: edge.line_style == LineStyle::Dotted });
-        let last = edge.points.len() - 1;
+        let down = matches!(graph.direction, Direction::TopToBottom | Direction::BottomToTop);
+        let corners = stepped(&edge.points, down);
+        items.push(Item::Stroke { steps: turned(&corners, 5.0), width, color: ink, dashed: edge.line_style == LineStyle::Dotted });
+        let last = corners.len() - 1;
         if edge.arrow_end == ArrowEnd::Arrow {
-            items.push(head(edge.points[last - 1], edge.points[last], ink));
+            items.push(head(corners[last - 1], corners[last], ink));
         }
         if edge.arrow_start == ArrowEnd::Arrow {
-            items.push(head(edge.points[1], edge.points[0], ink));
+            items.push(head(corners[1], corners[0], ink));
         }
     }
-    for node in &graph.nodes {
+    for (index, node) in graph.nodes.iter().enumerate() {
         let (left, top, wide, tall) = (node.x - node.width / 2.0, node.y - node.height / 2.0, node.width, node.height);
         let shape = match node.shape {
             NodeShape::Diamond => vec![Step::Move(node.x, top), Step::Line(left + wide, node.y), Step::Line(node.x, top + tall), Step::Line(left, node.y), Step::Close],
@@ -76,7 +75,7 @@ fn flowchart(graph: &PositionedGraph, fonts: &Fonts, theme: Theme) -> Drawing {
         };
         // (a shape hides the rules of the paper, and whatever line passes behind it)
         items.push(Item::Shape { steps: shape.clone(), clip: None, color: theme.paper });
-        items.push(outline(&shape, 1.5, ink));
+        items.push(outline(&crate::rough::drawn(&shape, 7 + index as u32, crate::rough::ROUGH), 1.3, ink));
         items.extend(words(fonts, &node.label, node.x, node.y, ink, None));
     }
     for edge in &graph.edges {
@@ -110,7 +109,64 @@ fn rounded(x: f64, y: f64, wide: f64, tall: f64, radius: f64) -> Vec<Step> {
     ]
 }
 
+/// The way of an edge as a hand with a ruler draws it: along and across,
+/// never slanted. Between two of its points it goes half of the way in the
+/// diagram's direction, then across, then the rest.
+fn stepped(points: &[(f64, f64)], down: bool) -> Vec<(f64, f64)> {
+    let mut corners = vec![points[0]];
+    for pair in points.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        if (from.0 - to.0).abs() > 0.5 && (from.1 - to.1).abs() > 0.5 {
+            if down {
+                let middle = (from.1 + to.1) / 2.0;
+                corners.push((from.0, middle));
+                corners.push((to.0, middle));
+            } else {
+                let middle = (from.0 + to.0) / 2.0;
+                corners.push((middle, from.1));
+                corners.push((middle, to.1));
+            }
+        }
+        corners.push(to);
+    }
+    // (corners that are none: three in a row on one line)
+    let mut kept: Vec<(f64, f64)> = Vec::new();
+    for corner in corners {
+        while kept.len() >= 2 {
+            let (a, b) = (kept[kept.len() - 2], kept[kept.len() - 1]);
+            let straight = ((a.0 - b.0).abs() < 0.5 && (b.0 - corner.0).abs() < 0.5) || ((a.1 - b.1).abs() < 0.5 && (b.1 - corner.1).abs() < 0.5);
+            if straight { kept.pop(); } else { break; }
+        }
+        kept.push(corner);
+    }
+    kept
+}
+
+/// A line by its corners, each corner turned in a small curve.
+fn turned(corners: &[(f64, f64)], radius: f64) -> Vec<Step> {
+    let mut steps = vec![Step::Move(corners[0].0, corners[0].1)];
+    for index in 1..corners.len() {
+        let here = corners[index];
+        if index + 1 == corners.len() {
+            steps.push(Step::Line(here.0, here.1));
+            break;
+        }
+        let (before, after) = (corners[index - 1], corners[index + 1]);
+        let toward = |from: (f64, f64), to: (f64, f64)| {
+            let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+            let long = (dx * dx + dy * dy).sqrt().max(0.001);
+            let r = radius.min(long / 2.0);
+            (from.0 + dx / long * r, from.1 + dy / long * r)
+        };
+        let (enter, leave) = (toward(here, before), toward(here, after));
+        steps.push(Step::Line(enter.0, enter.1));
+        steps.push(Step::Curve(here.0, here.1, here.0, here.1, leave.0, leave.1));
+    }
+    steps
+}
+
 /// A smooth line by the points (the "basis" curve Mermaid draws edges with).
+#[allow(dead_code)]
 fn basis(points: &[(f64, f64)]) -> Vec<Step> {
     let mut steps = vec![Step::Move(points[0].0, points[0].1)];
     if points.len() < 3 {
@@ -151,16 +207,40 @@ fn words(fonts: &Fonts, label: &str, x: f64, y: f64, color: Color, ground: Optio
     let mut widest: f64 = 0.0;
     let top = y - lines.len() as f64 * PITCH / 2.0;
     for (index, line) in lines.iter().enumerate() {
-        let picked: Vec<(Font, u16, char)> = line.chars().map(|character| { let (font, glyph) = fonts.pick(&WRITING, character); (font, glyph, character) }).collect();
-        let wide: f64 = picked.iter().map(|(font, glyph, _)| fonts.advance(*font, *glyph) * TEXT).sum();
+        // (an emoji is a picture: kept apart from the letters, with where in the line it goes)
+        let characters: Vec<char> = line.chars().collect();
+        let mut picked: Vec<(Font, u16, char)> = Vec::new();
+        let mut pictures: Vec<(usize, String)> = Vec::new();
+        let mut cursor = 0;
+        while cursor < characters.len() {
+            if let Some((length, name)) = crate::emoji::at(&characters, cursor) {
+                pictures.push((picked.len(), name));
+                cursor += length;
+                continue;
+            }
+            let (font, glyph) = fonts.pick(&WRITING, characters[cursor]);
+            picked.push((font, glyph, characters[cursor]));
+            cursor += 1;
+        }
+        let picture_wide = crate::emoji::WIDE * TEXT;
+        let wide: f64 = picked.iter().map(|(font, glyph, _)| fonts.advance(*font, *glyph) * TEXT).sum::<f64>() + pictures.len() as f64 * picture_wide;
         widest = widest.max(wide);
         let mut at = x - wide / 2.0;
         let foot = top + index as f64 * PITCH + PITCH * 0.72;
         let mut from = 0;
-        while from < picked.len() {
+        while from < picked.len() || pictures.iter().any(|(place, _)| *place >= from) {
+            if let Some(found) = pictures.iter().position(|(place, _)| *place == from) {
+                let (_, name) = pictures.remove(found);
+                items.push(Item::Picture { x: at, y: foot - crate::emoji::ABOVE * TEXT, width: picture_wide, height: crate::emoji::TALL * TEXT, name });
+                at += picture_wide;
+                continue;
+            }
+            if from >= picked.len() {
+                break;
+            }
             let font = picked[from].0;
             let mut to = from;
-            while to < picked.len() && picked[to].0 == font {
+            while to < picked.len() && picked[to].0 == font && !pictures.iter().any(|(place, _)| *place == to && to > from) {
                 to += 1;
             }
             let run = &picked[from..to];
@@ -195,6 +275,7 @@ impl Drawing {
                 Item::Shape { steps, clip, color } => Item::Shape { steps: steps.into_iter().map(step).collect(), clip, color },
                 Item::Stroke { steps, width, color, dashed } => Item::Stroke { steps: steps.into_iter().map(step).collect(), width: width * scale.max(0.6), color, dashed },
                 Item::Link { x, y, width, height, to } => { let (x, y) = at(x, y); Item::Link { x, y, width: width * scale, height: height * scale, to } }
+                Item::Picture { x, y, width, height, name } => { let (x, y) = at(x, y); Item::Picture { x, y, width: width * scale, height: height * scale, name } }
             })
             .collect()
     }

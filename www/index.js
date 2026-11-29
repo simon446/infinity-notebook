@@ -1177,10 +1177,10 @@ if (new URLSearchParams(location.search).has('paper')) {
             drawn = `${width} ${markdown}`;
         };
         setInterval(draw, 200);
-        document.getElementById('print').addEventListener('click', (event) => {
+        document.getElementById('print').addEventListener('click', async (event) => {
             event.stopImmediatePropagation();
             const link = document.createElement('a');
-            link.href = URL.createObjectURL(view.pdf(editor.getMarkdown(), document.title));
+            link.href = URL.createObjectURL(await view.pdf(editor.getMarkdown(), document.title));
             link.download = `${document.title || 'page'}.pdf`;
             link.click();
         }, true);

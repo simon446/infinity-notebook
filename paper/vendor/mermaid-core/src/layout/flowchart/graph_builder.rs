@@ -717,6 +717,13 @@ fn build_display_label_and_metrics(
     raw_label: &str,
     measurer: &TextMeasurer<'_>,
 ) -> (String, TextMetrics) {
+    // (the notebook: a label written in quotes is the words between them)
+    let trimmed = raw_label.trim();
+    let raw_label = if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        raw_label
+    };
     let plain = plain_text_for_measurement(raw_label);
     let wrapped_text = measurer.wrap_text(&plain, MAX_NODE_TEXT_WIDTH);
     let label = if wrapped_text != plain {

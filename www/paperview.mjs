@@ -68,6 +68,9 @@ export function draw(holder, markdown, width) {
         const shape = make("path", { d: path, fill: COLOURS[colour] });
         if (clip) shape.setAttribute("clip-path", `xywh(${clip.map((value) => `${value}px`).join(" ")})`), shape.setAttribute("style", `clip-path: xywh(${clip.map((value) => `${value}px`).join(" ")})`);
         row.append(shape);
+      } else if (kind === "i") {
+        const [, x, y, wide, high, name] = item;
+        row.append(make("image", { x, y, width: wide, height: high, href: new URL(`./emoji/${name}.png`, document.baseURI).href }));
       } else if (kind === "a") {
         const [, x, y, wide, high, to] = item;
         const link = make("a", { href: to });
@@ -82,6 +85,12 @@ export function draw(holder, markdown, width) {
 }
 
 /** The page as a PDF file: the same bytes every time. */
-export function pdf(markdown, title) {
-  return new Blob([paper.pdf(markdown, title)], { type: "application/pdf" });
+export async function pdf(markdown, title) {
+  // (its emoji are pictures, which the PDF is given)
+  const names = paper.pictures(markdown);
+  const files = names ? await Promise.all(names.split(",").map(async (name) => new Uint8Array(await (await fetch(new URL(`./emoji/${name}.png`, document.baseURI))).arrayBuffer()))) : [];
+  const data = new Uint8Array(files.reduce((sum, file) => sum + file.length, 0));
+  let at = 0;
+  for (const file of files) data.set(file, at), (at += file.length);
+  return new Blob([paper.pdf_with(markdown, title, names, new Uint32Array(files.map((file) => file.length)), data)], { type: "application/pdf" });
 }

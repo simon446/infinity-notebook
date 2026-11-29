@@ -3,21 +3,60 @@
 
 pub mod diagram;
 pub mod doc;
+pub mod emoji;
 pub mod draw;
 pub mod font;
 pub mod layout;
 pub mod pdf;
+pub mod rough;
 
 use wasm_bindgen::prelude::*;
 
-/// The page as a PDF.
+/// The page as a PDF, without its emoji (see `pdf_with`).
 #[wasm_bindgen]
 pub fn pdf(markdown: &str, title: &str) -> Vec<u8> {
+    pdf_of(markdown, title, &std::collections::BTreeMap::new())
+}
+
+/// The names of the pictures (emoji) a page has, with commas between: the
+/// files www/emoji/<name>.png, which `pdf_with` is to be given.
+#[wasm_bindgen]
+pub fn pictures(markdown: &str) -> String {
+    let fonts = font::Fonts::new();
+    let page = doc::read(markdown);
+    let rows = layout::lay(&page, &fonts, draw::Theme::PAPER, pdf::COLUMN);
+    let mut names = std::collections::BTreeSet::new();
+    for row in &rows {
+        for item in &row.items {
+            if let draw::Item::Picture { name, .. } = item {
+                names.insert(name.clone());
+            }
+        }
+    }
+    names.into_iter().collect::<Vec<_>>().join(",")
+}
+
+/// The page as a PDF, with its pictures: their `names` (with commas
+/// between), and their files one after another in `data`, each as long as
+/// `lengths` says.
+#[wasm_bindgen]
+pub fn pdf_with(markdown: &str, title: &str, names: &str, lengths: &[u32], data: &[u8]) -> Vec<u8> {
+    let mut pictures = std::collections::BTreeMap::new();
+    let mut from = 0;
+    for (name, length) in names.split(',').zip(lengths) {
+        let to = (from + *length as usize).min(data.len());
+        pictures.insert(name.to_string(), data[from..to].to_vec());
+        from = to;
+    }
+    pdf_of(markdown, title, &pictures)
+}
+
+pub fn pdf_of(markdown: &str, title: &str, pictures: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     let fonts = font::Fonts::new();
     let page = doc::read(markdown);
     let theme = draw::Theme::PAPER;
     let rows = layout::lay(&page, &fonts, theme, pdf::COLUMN);
-    pdf::write(&rows, &fonts, theme, title)
+    pdf::write(&rows, &fonts, theme, title, pictures)
 }
 
 /// The page laid out for a screen `width` wide: its rows, and the marks on
@@ -98,6 +137,7 @@ pub fn lay(markdown: &str, width: f64) -> String {
                 }
                 Item::Line { x1, y1, x2, y2, width, color } => write!(out, "[\"l\",{},{},{},{},{},{}]", n(*x1), n(*y1), n(*x2), n(*y2), n(*width), color.0).unwrap(),
                 Item::Fill { x, y, width, height, color } => write!(out, "[\"f\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), color.0).unwrap(),
+                Item::Picture { x, y, width, height, name } => write!(out, "[\"i\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(name)).unwrap(),
                 Item::Link { x, y, width, height, to } => write!(out, "[\"a\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(to)).unwrap(),
             }
         }
