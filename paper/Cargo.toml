@@ -16,16 +16,6 @@ pulldown-cmark = { version = "=0.13.6", default-features = false }
 miniz_oxide = "=0.8.9"
 # (reads the pictures of emoji, to put them in a PDF)
 png = "=0.18.1"
-# Math: KaTeX, in Rust (katex-rs), and where each of its marks goes (katex-native).
-katex-native = "=0.1.1"
-# Diagrams: Mermaid, in Rust (merman: its parser, its layouts, ELK among
-# them, and its hand-drawn look, each a port of what Mermaid itself uses).
-merman = { version = "=0.11.0", default-features = false, features = ["svg", "layout-elk", "layout-cytoscape", "all-diagrams"] }
-serde_json = "1"
-# (reads the SVG a diagram comes as, to draw it with the page's own marks)
-usvg = { version = "=0.50.0", default-features = false, features = ["text"] }
-# (shapes writing as a browser does: which letters sit closer together)
-rustybuzz = "=0.20.1"
 
 [profile.release]
 opt-level = 3
@@ -34,6 +24,3 @@ codegen-units = 1
 
 [workspace]
 
-# (merman's drawing, kept in vendor/ with the notebook's changes: see its README)
-[patch.crates-io]
-merman-render = { path = "vendor/merman-render" }

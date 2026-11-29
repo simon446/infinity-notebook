@@ -5,3 +5,5 @@ wasm-pack.log
 .DS_Store
 /paper/target
 /paper/pkg/
+/paper/*/target
+/paper/*/pkg/

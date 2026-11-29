@@ -10,7 +10,7 @@ pub enum Font {
     MonoBold,
     Relief,
     ReliefBold,
-    /// one of the fonts math is set in (those of KaTeX: which of katex_native::FONTS)
+    /// one of the fonts math is set in (those of KaTeX: which of MATH below)
     Math(u8),
 }
 
@@ -19,7 +19,7 @@ impl Font {
 
     pub fn all() -> Vec<Font> {
         let mut all = Font::OWN.to_vec();
-        all.extend((0..katex_native::FONTS.len()).map(|index| Font::Math(index as u8)));
+        all.extend((0..MATH.len()).map(|index| Font::Math(index as u8)));
         all
     }
 
@@ -30,7 +30,7 @@ impl Font {
             Font::MonoBold => include_bytes!("../../www/type/ComicMono-Bold.ttf"),
             Font::Relief => include_bytes!("../../www/type/ComicRelief-Regular.ttf"),
             Font::ReliefBold => include_bytes!("../../www/type/ComicRelief-Bold.ttf"),
-            Font::Math(index) => katex_native::FONTS[index as usize].data,
+            Font::Math(index) => MATH[index as usize].1,
         }
     }
 
@@ -42,7 +42,7 @@ impl Font {
             Font::MonoBold => "ComicMono-Bold".to_string(),
             Font::Relief => "ComicRelief-Regular".to_string(),
             Font::ReliefBold => "ComicRelief-Bold".to_string(),
-            Font::Math(index) => katex_native::FONTS[index as usize].postscript_name(),
+            Font::Math(index) => MATH[index as usize].0.to_string(),
         }
     }
 
@@ -53,13 +53,35 @@ impl Font {
         }
     }
 
-    /// The font of math that a mark of a formula asks for.
-    pub fn of_math(font: katex_native::Font) -> Font {
-        let fonts = katex_native::FONTS;
-        let found = fonts.iter().position(|file| file.font == font).or_else(|| fonts.iter().position(|file| file.font.family == font.family)).unwrap_or(0);
-        Font::Math(found as u8)
+    /// The font of that name (as `name` gives it), if the page has it.
+    pub fn named(name: &str) -> Option<Font> {
+        Font::all().into_iter().find(|font| font.name() == name)
     }
 }
+
+/// The fonts math is set in: KaTeX's, as files (www/type), by the names they have inside.
+const MATH: [(&str, &[u8]); 20] = [
+    ("KaTeX_AMS-Regular", include_bytes!("../../www/type/KaTeX_AMS-Regular.ttf")),
+    ("KaTeX_Caligraphic-Bold", include_bytes!("../../www/type/KaTeX_Caligraphic-Bold.ttf")),
+    ("KaTeX_Caligraphic-Regular", include_bytes!("../../www/type/KaTeX_Caligraphic-Regular.ttf")),
+    ("KaTeX_Fraktur-Bold", include_bytes!("../../www/type/KaTeX_Fraktur-Bold.ttf")),
+    ("KaTeX_Fraktur-Regular", include_bytes!("../../www/type/KaTeX_Fraktur-Regular.ttf")),
+    ("KaTeX_Main-Bold", include_bytes!("../../www/type/KaTeX_Main-Bold.ttf")),
+    ("KaTeX_Main-BoldItalic", include_bytes!("../../www/type/KaTeX_Main-BoldItalic.ttf")),
+    ("KaTeX_Main-Italic", include_bytes!("../../www/type/KaTeX_Main-Italic.ttf")),
+    ("KaTeX_Main-Regular", include_bytes!("../../www/type/KaTeX_Main-Regular.ttf")),
+    ("KaTeX_Math-BoldItalic", include_bytes!("../../www/type/KaTeX_Math-BoldItalic.ttf")),
+    ("KaTeX_Math-Italic", include_bytes!("../../www/type/KaTeX_Math-Italic.ttf")),
+    ("KaTeX_SansSerif-Bold", include_bytes!("../../www/type/KaTeX_SansSerif-Bold.ttf")),
+    ("KaTeX_SansSerif-Italic", include_bytes!("../../www/type/KaTeX_SansSerif-Italic.ttf")),
+    ("KaTeX_SansSerif-Regular", include_bytes!("../../www/type/KaTeX_SansSerif-Regular.ttf")),
+    ("KaTeX_Script-Regular", include_bytes!("../../www/type/KaTeX_Script-Regular.ttf")),
+    ("KaTeX_Size1-Regular", include_bytes!("../../www/type/KaTeX_Size1-Regular.ttf")),
+    ("KaTeX_Size2-Regular", include_bytes!("../../www/type/KaTeX_Size2-Regular.ttf")),
+    ("KaTeX_Size3-Regular", include_bytes!("../../www/type/KaTeX_Size3-Regular.ttf")),
+    ("KaTeX_Size4-Regular", include_bytes!("../../www/type/KaTeX_Size4-Regular.ttf")),
+    ("KaTeX_Typewriter-Regular", include_bytes!("../../www/type/KaTeX_Typewriter-Regular.ttf")),
+];
 
 /// Writing: the hand, with what it lacks (Greek, arrows, signs) from the next.
 pub const WRITING: [Font; 2] = [Font::Hand, Font::Relief];
@@ -94,46 +116,4 @@ impl Fonts {
         let face = self.face(font);
         face.glyph_hor_advance(GlyphId(glyph)).unwrap_or(0) as f64 / face.units_per_em() as f64
     }
-}
-
-/// Writing in the hand, shaped as a browser shapes it: each character's
-/// font and glyph, and how far the pen moves after it for a size of 1 (two
-/// letters that belong closer together are: the font says which).
-pub fn shaped(fonts: &Fonts, text: &str) -> Vec<(char, Font, u16, f64)> {
-    let hand = rustybuzz::Face::from_slice(Font::Hand.data(), 0).expect("the hand");
-    let mut out = Vec::new();
-    let mut run = String::new();
-    let flush = |run: &mut String, out: &mut Vec<(char, Font, u16, f64)>| {
-        if run.is_empty() {
-            return;
-        }
-        let mut buffer = rustybuzz::UnicodeBuffer::new();
-        buffer.push_str(run);
-        // (no joined letters: one glyph for each character, as the page has it everywhere)
-        let features = [rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"liga"), 0, ..)];
-        let glyphs = rustybuzz::shape(&hand, &features, buffer);
-        let characters: Vec<char> = run.chars().collect();
-        if glyphs.glyph_infos().len() == characters.len() {
-            for ((info, place), character) in glyphs.glyph_infos().iter().zip(glyphs.glyph_positions()).zip(&characters) {
-                out.push((*character, Font::Hand, info.glyph_id as u16, place.x_advance as f64 / hand.units_per_em() as f64));
-            }
-        } else {
-            for character in characters {
-                let (font, glyph) = fonts.pick(&[Font::Hand], character);
-                out.push((character, font, glyph, fonts.advance(font, glyph)));
-            }
-        }
-        run.clear();
-    };
-    for character in text.chars() {
-        if fonts.face(Font::Hand).glyph_index(character).is_some() {
-            run.push(character);
-        } else {
-            flush(&mut run, &mut out);
-            let (font, glyph) = fonts.pick(&[Font::Relief], character);
-            out.push((character, font, glyph, if glyph == 0 { 0.5 } else { fonts.advance(font, glyph) }));
-        }
-    }
-    flush(&mut run, &mut out);
-    out
 }

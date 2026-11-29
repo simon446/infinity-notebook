@@ -59,6 +59,17 @@ async function build() {
   for (const file of paperFiles) paperHash.update(fs.readFileSync(path.join(__dirname, "..", "paper", "pkg", file)));
   const paperFolder = `paper-${paperHash.digest("hex").slice(0, 10)}`;
   for (const file of paperFiles) copy(path.join("..", "paper", "pkg", file), path.join(paperFolder, file));
+  // Its two large modules, math and diagrams, are not built here but kept
+  // built in modules/ (tools/build-modules.sh): each in a folder named after
+  // its contents, and fetched only by a page that has a formula or a diagram.
+  const moduleFolders = {};
+  for (const module of ["math", "diagrams"]) {
+    const files = [`infinity_paper_${module}.js`, `infinity_paper_${module}_bg.wasm`];
+    const sum = crypto.createHash("sha256");
+    for (const file of files) sum.update(fs.readFileSync(path.join(__dirname, "modules", `paper-${module}`, file)));
+    moduleFolders[module] = `paper-${module}-${sum.digest("hex").slice(0, 10)}`;
+    for (const file of files) copy(path.join("modules", `paper-${module}`, file), path.join(moduleFolders[module], file));
+  }
   // (the fonts it measures, for the screen to draw with)
   copy("type", "type");
   // (and the pictures emoji are)
@@ -85,6 +96,10 @@ async function build() {
         setup(build) {
           build.onResolve({ filter: /^\.\/pkg\// }, (args) => ({
             path: args.path.replace("./pkg/", `./${packageFolder}/`),
+            external: true,
+          }));
+          build.onResolve({ filter: /^\.\/paper-(math|diagrams)-pkg\// }, (args) => ({
+            path: args.path.replace(/^\.\/paper-(math|diagrams)-pkg\//, (_, module) => `../${moduleFolders[module]}/`),
             external: true,
           }));
           build.onResolve({ filter: /^\.\/paper-pkg\// }, (args) => ({

@@ -8,7 +8,9 @@ import init, * as paper from "./paper-pkg/infinity_paper.js";
 const SVG = "http://www.w3.org/2000/svg";
 const LINE = 30;
 // (the colours a mark is for, as the engine numbers them)
-const COLOURS = ["var(--ink)", "var(--faded-ink)", "var(--rule)", "var(--accent)", "var(--paper)"];
+const ROLES = ["var(--ink)", "var(--faded-ink)", "var(--rule)", "var(--accent)", "var(--paper)"];
+// (a mark is in one of the page's colours, by its number, or in a colour of its own)
+const COLOURS = new Proxy(ROLES, { get: (roles, colour) => roles[colour] ?? colour });
 // The fonts, as the engine numbers them: the very files it measures, each
 // fetched when something is first written in it.
 let FONTS = [];
@@ -29,9 +31,43 @@ const make = (name, attributes = {}) => {
   return element;
 };
 
-/** Draws the page in `holder`, `width` wide. */
-export function draw(holder, markdown, width) {
-  const rows = JSON.parse(paper.lay(markdown, width));
+// The page's formulas are set, and its diagrams drawn, by two modules of
+// their own (paper/math, paper/diagrams): large, and so fetched only by a
+// page that has a formula or a diagram. Each gives back marks written out
+// as text, which the paper is handed with the page; what it gave for the
+// same formula or diagram before is kept.
+const BETWEEN = "\u0001";
+const modules = {
+  math: () => import("./paper-math-pkg/infinity_paper_math.js"),
+  diagrams: () => import("./paper-diagrams-pkg/infinity_paper_diagrams.js"),
+};
+const loaded = {};
+const module = (name) => (loaded[name] ??= modules[name]().then(async (found) => (await found.default(), found)));
+const written = { math: new Map(), diagrams: new Map() };
+
+/** What the paper needs besides the page itself: its diagrams drawn and its formulas set. */
+export async function prepare(markdown) {
+  const each = async (name, asked, make) => {
+    if (!asked) return "";
+    const kept = written[name];
+    const keys = asked.split(BETWEEN);
+    if (keys.some((key) => !kept.has(key))) {
+      const maker = await module(name);
+      for (const key of keys) if (!kept.has(key)) kept.set(key, make(maker, key));
+    }
+    return keys.map((key) => kept.get(key)).join(BETWEEN);
+  };
+  const [drawings, maths] = await Promise.all([
+    each("diagrams", paper.diagrams(markdown), (maker, source) => maker.diagram(source)),
+    // (a formula is asked for by a letter, d or i: on lines of its own or in one, and then itself)
+    each("math", paper.formulas(markdown), (maker, key) => maker.formula(key.slice(1), key[0] === "d")),
+  ]);
+  return { drawings, maths };
+}
+
+/** Draws the page in `holder`, `width` wide, with what `prepare` gave for it. */
+export function draw(holder, markdown, width, { drawings, maths }) {
+  const rows = JSON.parse(paper.lay(markdown, width, drawings, maths));
   const tall = rows.reduce((sum, [lines]) => sum + lines, 0) * LINE;
   const picture = make("svg", { width, height: tall, viewBox: `0 0 ${width} ${tall}`, class: "paperview" });
   let top = 0;
@@ -87,10 +123,11 @@ export function draw(holder, markdown, width) {
 /** The page as a PDF file: the same bytes every time. */
 export async function pdf(markdown, title) {
   // (its emoji are pictures, which the PDF is given)
-  const names = paper.pictures(markdown);
+  const { drawings, maths } = await prepare(markdown);
+  const names = paper.pictures(markdown, drawings, maths);
   const files = names ? await Promise.all(names.split(",").map(async (name) => new Uint8Array(await (await fetch(new URL(`./emoji/${name}.png`, document.baseURI))).arrayBuffer()))) : [];
   const data = new Uint8Array(files.reduce((sum, file) => sum + file.length, 0));
   let at = 0;
   for (const file of files) data.set(file, at), (at += file.length);
-  return new Blob([paper.pdf_with(markdown, title, names, new Uint32Array(files.map((file) => file.length)), data)], { type: "application/pdf" });
+  return new Blob([paper.pdf_with(markdown, title, drawings, maths, names, new Uint32Array(files.map((file) => file.length)), data)], { type: "application/pdf" });
 }

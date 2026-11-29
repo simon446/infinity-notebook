@@ -8,7 +8,7 @@ fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let source = std::fs::read_to_string(&arguments[1]).expect("a diagram");
     let fonts = infinity_paper::font::Fonts::new();
-    let drawing = infinity_paper::diagram::draw(&source, &fonts, Theme::PAPER).expect("a diagram that can be drawn");
+    let drawing = infinity_paper::diagram::read(&infinity_paper_diagrams::diagram(&source), &fonts, Theme::PAPER).expect("a diagram that can be drawn");
     let hex = |color: &Color| format!("#{:02x}{:02x}{:02x}", color.0, color.1, color.2);
     let path = |steps: &[Step]| {
         let mut d = String::new();
@@ -33,7 +33,7 @@ fn main() {
                 let text = text.replace('&', "&amp;").replace('<', "&lt;");
                 write!(out, "<text x=\"{}\" y=\"{y:.2}\" font-size=\"{size}\" font-family=\"Handlee\" fill=\"{}\" xml:space=\"preserve\">{text}</text>", places.join(" "), hex(color)).unwrap();
             }
-            Item::Picture { x, y, width, height, name } => write!(out, "<image x=\"{x:.2}\" y=\"{y:.2}\" width=\"{width:.2}\" height=\"{height:.2}\" href=\"file://{}/../www/emoji/{name}.png\"/>", env!("CARGO_MANIFEST_DIR")).unwrap(),
+            Item::Picture { x, y, width, height, name } => write!(out, "<image x=\"{x:.2}\" y=\"{y:.2}\" width=\"{width:.2}\" height=\"{height:.2}\" href=\"file://{}/../../www/emoji/{name}.png\"/>", env!("CARGO_MANIFEST_DIR")).unwrap(),
             Item::Line { x1, y1, x2, y2, width, color } => write!(out, "<path d=\"M{x1} {y1}L{x2} {y2}\" stroke=\"{}\" stroke-width=\"{width}\"/>", hex(color)).unwrap(),
             Item::Fill { x, y, width, height, color } => write!(out, "<rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" fill=\"{}\"/>", hex(color)).unwrap(),
             Item::Link { .. } => {}

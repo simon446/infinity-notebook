@@ -1,0 +1,6 @@
+Built by tools/build-modules.sh with:
+rustc 1.97.0 (2d8144b78 2026-07-07)
+wasm-pack 0.15.1
+
+ed4c470cee6fbe5268edae5756c1a46e6ec2c71833148bef2981dde23f2022b1  paper-math/infinity_paper_math.js
+db71903416f16153e36eff906868517ac2da008d32592ea059e89e944e8380be  paper-math/infinity_paper_math_bg.wasm

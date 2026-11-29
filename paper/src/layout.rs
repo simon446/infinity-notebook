@@ -4,7 +4,7 @@
 //! broken here, and the same page comes out the same wherever this runs.
 
 use crate::doc::{Block, Inline, ListItem, Page, Style};
-use crate::draw::{Color, Item, Step, Theme};
+use crate::draw::{Color, Item, Theme};
 use std::rc::Rc;
 use crate::font::{Font, Fonts, CODE, CODE_BOLD, WRITING};
 
@@ -64,11 +64,16 @@ pub struct Layout<'a> {
     pub theme: Theme,
     pub width: f64,
     links: &'a [String],
-    math: katex_native::katex::KatexContext,
+    /// the page's formulas, set elsewhere and written out (diagram.rs), by what they are written as
+    formulas: &'a std::collections::BTreeMap<String, String>,
+    /// the page's diagrams, drawn elsewhere and written out (diagram.rs), in the order they are on the page
+    drawings: &'a [String],
+    /// how many of them have been put on the page so far
+    drawn: std::cell::Cell<usize>,
 }
 
-pub fn lay(page: &Page, fonts: &Fonts, theme: Theme, width: f64) -> Vec<Row> {
-    let layout = Layout { fonts, theme, width, links: &page.links, math: katex_native::katex::KatexContext::default() };
+pub fn lay(page: &Page, fonts: &Fonts, theme: Theme, width: f64, drawings: &[String], formulas: &std::collections::BTreeMap<String, String>) -> Vec<Row> {
+    let layout = Layout { fonts, theme, width, links: &page.links, formulas, drawings, drawn: std::cell::Cell::new(0) };
     layout.blocks(&page.blocks, width, false)
 }
 
@@ -112,7 +117,11 @@ impl<'a> Layout<'a> {
                 vec![Row { lines: 1, items: vec![line], blank: false, keep: false }]
             }
             Block::Table { sides, head, rows } => self.table(sides, head, rows, width),
-            Block::Code { language, text } if language == "mermaid" => match crate::diagram::draw(text, self.fonts, self.theme) {
+            Block::Code { language, text } if language == "mermaid" => match {
+                let index = self.drawn.get();
+                self.drawn.set(index + 1);
+                self.drawings.get(index).and_then(|written| crate::diagram::read(written, self.fonts, self.theme))
+            } {
                 Some(drawing) => {
                     // As it is drawn, or smaller to go on the page; in the middle, on whole lines.
                     // (and no taller than a sheet: it is not cut in two)
@@ -434,39 +443,16 @@ impl<'a> Layout<'a> {
         items
     }
 
-    /// A formula, set by KaTeX (in Rust: katex-rs, and katex-native for where
-    /// each mark goes): its marks from the left end of the line it stands
-    /// on, how wide it is, and how far it reaches above and below that line.
+    /// A formula, as it was set elsewhere (paper/math, by KaTeX in Rust): its
+    /// marks from the left end of the line it stands on, how wide it is, and
+    /// how far it reaches above and below that line.
     fn formula(&self, source: &str, display: bool, size: f64, color: Color) -> Option<(Vec<Item>, f64, f64, f64)> {
-        let layout = katex_native::layout(&self.math, source, display).ok()?;
-        let ink = |given: Option<katex_native::Color>| given.map_or(color, |given| Color(given.r, given.g, given.b));
-        let mut items = Vec::new();
-        for item in &layout.items {
-            match item {
-                katex_native::Item::Text { x, y, text, font, size: scale, color } => {
-                    let font = Font::of_math(*font);
-                    let glyphs: Vec<u16> = text.chars().map(|character| self.fonts.pick(&[font], character).1).collect();
-                    let wide = glyphs.iter().map(|glyph| self.fonts.advance(font, *glyph) * scale * size).sum();
-                    items.push(Item::Glyphs { x: x * size, y: y * size, font, size: scale * size, color: ink(*color), bold: false, slant: false, pitch: None, glyphs, text: text.clone(), width: wide });
-                }
-                katex_native::Item::Rect { x, y, width, height, color } => items.push(Item::Fill { x: x * size, y: y * size, width: width * size, height: height * size, color: ink(*color) }),
-                katex_native::Item::Line { from, to, thickness, color } => items.push(Item::Line { x1: from.0 * size, y1: from.1 * size, x2: to.0 * size, y2: to.1 * size, width: thickness * size, color: ink(*color) }),
-                katex_native::Item::Path { commands, clip, color } => {
-                    let steps = commands
-                        .iter()
-                        .map(|command| match command {
-                            katex_native::PathCommand::MoveTo(x, y) => Step::Move(x * size, y * size),
-                            katex_native::PathCommand::LineTo(x, y) => Step::Line(x * size, y * size),
-                            katex_native::PathCommand::CubicTo(x1, y1, x2, y2, x, y) => Step::Curve(x1 * size, y1 * size, x2 * size, y2 * size, x * size, y * size),
-                            katex_native::PathCommand::Close => Step::Close,
-                        })
-                        .collect();
-                    items.push(Item::Shape { steps, clip: Some((clip.x * size, clip.y * size, clip.width * size, clip.height * size)), color: ink(*color) });
-                }
-                _ => {}
-            }
-        }
-        Some((items, layout.width * size, layout.height * size, layout.depth * size))
+        let written = self.formulas.get(&crate::doc::formula_key(source, display))?;
+        // (a formula is written in the ink it stands in, unless it names a colour itself)
+        let theme = Theme { ink: color, ..self.theme };
+        let drawing = crate::diagram::read(written, self.fonts, theme)?;
+        let (wide, above, below) = (drawing.width * size, drawing.height * size, drawing.depth * size);
+        Some((drawing.placed(size, 0.0, 0.0), wide, above, below))
     }
 
     /// A formula on lines of its own, on squared paper: as many lines as it

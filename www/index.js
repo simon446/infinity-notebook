@@ -1170,11 +1170,18 @@ if (new URLSearchParams(location.search).has('paper')) {
         holder.hidden = false;
         document.documentElement.classList.add('papered');
         let drawn = null;
-        const draw = () => {
+        let busy = false;
+        const draw = async () => {
             const markdown = editor.getMarkdown();
             const width = Math.min(661, document.documentElement.clientWidth - 40);
-            if (drawn !== `${width} ${markdown}`) view.draw(holder, markdown, width);
-            drawn = `${width} ${markdown}`;
+            if (busy || drawn === `${width} ${markdown}`) return;
+            busy = true;
+            try {
+                view.draw(holder, markdown, width, await view.prepare(markdown));
+                drawn = `${width} ${markdown}`;
+            } finally {
+                busy = false;
+            }
         };
         setInterval(draw, 200);
         document.getElementById('print').addEventListener('click', async (event) => {

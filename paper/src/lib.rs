@@ -1,4 +1,3 @@
-#![recursion_limit = "512"]
 //! The paper of the Infinity Notebook: a page's Markdown laid out on ruled
 //! sheets and written as a PDF, the same bytes wherever and whenever.
 
@@ -13,19 +12,53 @@ pub mod rough;
 
 use wasm_bindgen::prelude::*;
 
-/// The page as a PDF, without its emoji (see `pdf_with`).
+/// What separates one diagram from the next where several are handed over in one string.
+pub const BETWEEN: char = '\u{1}';
+
+fn drawings(written: &str) -> Vec<String> {
+    if written.is_empty() { Vec::new() } else { written.split(BETWEEN).map(str::to_string).collect() }
+}
+
+/// The page's diagrams, as the Mermaid they are written in, with `BETWEEN`
+/// between them. They are drawn by the notebook's diagrams (paper/diagrams,
+/// a module of its own), and what that writes for each is handed back, in
+/// the same order and with the same sign between, as `drawings` below.
+#[wasm_bindgen]
+pub fn diagrams(markdown: &str) -> String {
+    let page = doc::read(markdown);
+    doc::diagrams(&page).join(&BETWEEN.to_string())
+}
+
+/// The page's formulas, each once, with `BETWEEN` between them: a letter
+/// (d: on lines of its own, i: in a line) and then the formula as written.
+/// They are set by the notebook's math (paper/math, a module of its own),
+/// and what that writes for each is handed back, in the same order and
+/// with the same sign between, as `maths` below.
+#[wasm_bindgen]
+pub fn formulas(markdown: &str) -> String {
+    doc::formulas(markdown).join(&BETWEEN.to_string())
+}
+
+fn maths(markdown: &str, written: &str) -> std::collections::BTreeMap<String, String> {
+    if written.is_empty() {
+        return std::collections::BTreeMap::new();
+    }
+    doc::formulas(markdown).into_iter().zip(written.split(BETWEEN).map(str::to_string)).collect()
+}
+
+/// The page as a PDF, without its emoji, diagrams and formulas (see `pdf_with`).
 #[wasm_bindgen]
 pub fn pdf(markdown: &str, title: &str) -> Vec<u8> {
-    pdf_of(markdown, title, &std::collections::BTreeMap::new())
+    pdf_of(markdown, title, &[], &std::collections::BTreeMap::new(), &std::collections::BTreeMap::new())
 }
 
 /// The names of the pictures (emoji) a page has, with commas between: the
 /// files www/emoji/<name>.png, which `pdf_with` is to be given.
 #[wasm_bindgen]
-pub fn pictures(markdown: &str) -> String {
+pub fn pictures(markdown: &str, drawings: &str, maths: &str) -> String {
     let fonts = font::Fonts::new();
     let page = doc::read(markdown);
-    let rows = layout::lay(&page, &fonts, draw::Theme::PAPER, pdf::COLUMN);
+    let rows = layout::lay(&page, &fonts, draw::Theme::PAPER, pdf::COLUMN, &self::drawings(drawings), &self::maths(markdown, maths));
     let mut names = std::collections::BTreeSet::new();
     for row in &rows {
         for item in &row.items {
@@ -37,11 +70,11 @@ pub fn pictures(markdown: &str) -> String {
     names.into_iter().collect::<Vec<_>>().join(",")
 }
 
-/// The page as a PDF, with its pictures: their `names` (with commas
-/// between), and their files one after another in `data`, each as long as
-/// `lengths` says.
+/// The page as a PDF, with its diagrams (`drawings`), its formulas (`maths`) and its pictures:
+/// their `names` (with commas between), and their files one after another
+/// in `data`, each as long as `lengths` says.
 #[wasm_bindgen]
-pub fn pdf_with(markdown: &str, title: &str, names: &str, lengths: &[u32], data: &[u8]) -> Vec<u8> {
+pub fn pdf_with(markdown: &str, title: &str, drawings: &str, maths: &str, names: &str, lengths: &[u32], data: &[u8]) -> Vec<u8> {
     let mut pictures = std::collections::BTreeMap::new();
     let mut from = 0;
     for (name, length) in names.split(',').zip(lengths) {
@@ -49,14 +82,14 @@ pub fn pdf_with(markdown: &str, title: &str, names: &str, lengths: &[u32], data:
         pictures.insert(name.to_string(), data[from..to].to_vec());
         from = to;
     }
-    pdf_of(markdown, title, &pictures)
+    pdf_of(markdown, title, &self::drawings(drawings), &self::maths(markdown, maths), &pictures)
 }
 
-pub fn pdf_of(markdown: &str, title: &str, pictures: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+pub fn pdf_of(markdown: &str, title: &str, drawings: &[String], formulas: &std::collections::BTreeMap<String, String>, pictures: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     let fonts = font::Fonts::new();
     let page = doc::read(markdown);
     let theme = draw::Theme::PAPER;
-    let rows = layout::lay(&page, &fonts, theme, pdf::COLUMN);
+    let rows = layout::lay(&page, &fonts, theme, pdf::COLUMN, drawings, formulas);
     pdf::write(&rows, &fonts, theme, title, pictures)
 }
 
@@ -64,13 +97,15 @@ pub fn pdf_of(markdown: &str, title: &str, pictures: &std::collections::BTreeMap
 /// each, as JSON (www/paperview.mjs draws them). Colours are named by what
 /// they are for (0 ink, 1 faded, 2 rule, 3 accent): the screen has its own.
 #[wasm_bindgen]
-pub fn lay(markdown: &str, width: f64) -> String {
+pub fn lay(markdown: &str, width: f64, drawings: &str, maths: &str) -> String {
     use draw::{Color, Item};
     use std::fmt::Write as _;
     let fonts = font::Fonts::new();
     let page = doc::read(markdown);
-    let theme = draw::Theme { ink: Color(0, 0, 0), faded: Color(1, 1, 1), rule: Color(2, 2, 2), accent: Color(3, 3, 3), paper: Color(4, 4, 4) };
-    let rows = layout::lay(&page, &fonts, theme, width);
+    // (the page's own colours stand as these, which nothing else is: see `shade`)
+    let theme = draw::Theme { ink: Color(1, 0, 254), faded: Color(2, 0, 254), rule: Color(3, 0, 254), accent: Color(4, 0, 254), paper: Color(5, 0, 254) };
+    let shade = |color: &Color| if color.1 == 0 && color.2 == 254 && (1..=5).contains(&color.0) { format!("{}", color.0 - 1) } else { format!("\"#{:02x}{:02x}{:02x}\"", color.0, color.1, color.2) };
+    let rows = layout::lay(&page, &fonts, theme, width, &self::drawings(drawings), &self::maths(markdown, maths));
     let n = |value: f64| -> String {
         let hundredths = (value * 100.0).round() / 100.0;
         format!("{hundredths}")
@@ -100,7 +135,7 @@ pub fn lay(markdown: &str, width: f64) -> String {
             }
             match item {
                 Item::Glyphs { x, y, font, size, color, bold, slant, pitch, glyphs, text, .. } => {
-                    write!(out, "[\"g\",{},{},{},{},{},{},{},{},[", n(*x), n(*y), font.index(), n(*size), color.0, *bold as u8, *slant as u8, quoted(text)).unwrap();
+                    write!(out, "[\"g\",{},{},{},{},{},{},{},{},[", n(*x), n(*y), font.index(), n(*size), shade(color), *bold as u8, *slant as u8, quoted(text)).unwrap();
                     let mut at = 0.0;
                     for (index, glyph) in glyphs.iter().enumerate() {
                         if index > 0 {
@@ -121,7 +156,7 @@ pub fn lay(markdown: &str, width: f64) -> String {
                             draw::Step::Close => path.push('Z'),
                         }
                     }
-                    write!(out, "[\"s\",{},{},{},{}]", quoted(&path), n(*width), color.0, *dashed as u8).unwrap();
+                    write!(out, "[\"s\",{},{},{},{}]", quoted(&path), n(*width), shade(color), *dashed as u8).unwrap();
                 }
                 Item::Shape { steps, clip, color } => {
                     let mut path = String::new();
@@ -134,10 +169,10 @@ pub fn lay(markdown: &str, width: f64) -> String {
                         }
                     }
                     let clip = clip.map_or("null".to_string(), |(x, y, width, height)| format!("[{},{},{},{}]", n(x), n(y), n(width), n(height)));
-                    write!(out, "[\"p\",{},{},{}]", quoted(&path), clip, color.0).unwrap();
+                    write!(out, "[\"p\",{},{},{}]", quoted(&path), clip, shade(color)).unwrap();
                 }
-                Item::Line { x1, y1, x2, y2, width, color } => write!(out, "[\"l\",{},{},{},{},{},{}]", n(*x1), n(*y1), n(*x2), n(*y2), n(*width), color.0).unwrap(),
-                Item::Fill { x, y, width, height, color } => write!(out, "[\"f\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), color.0).unwrap(),
+                Item::Line { x1, y1, x2, y2, width, color } => write!(out, "[\"l\",{},{},{},{},{},{}]", n(*x1), n(*y1), n(*x2), n(*y2), n(*width), shade(color)).unwrap(),
+                Item::Fill { x, y, width, height, color } => write!(out, "[\"f\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), shade(color)).unwrap(),
                 Item::Picture { x, y, width, height, name } => write!(out, "[\"i\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(name)).unwrap(),
                 Item::Link { x, y, width, height, to } => write!(out, "[\"a\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(to)).unwrap(),
             }

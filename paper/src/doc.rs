@@ -245,3 +245,49 @@ pub fn read(markdown: &str) -> Page {
         _ => Page { blocks: Vec::new(), links },
     }
 }
+
+/// The page's diagrams (the Mermaid they are written in), in the order they are laid out.
+pub fn diagrams(page: &Page) -> Vec<&str> {
+    fn walk<'a>(blocks: &'a [Block], out: &mut Vec<&'a str>) {
+        for block in blocks {
+            match block {
+                Block::Code { language, text } if language == "mermaid" => out.push(text.as_str()),
+                Block::Quote { blocks, .. } => walk(blocks, out),
+                Block::List { items, .. } => {
+                    for item in items {
+                        walk(&item.blocks, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.blocks, &mut out);
+    out
+}
+
+/// What a formula is known by where formulas are handed over: how it is set (on a line of its own, or in one) and what it is written as.
+pub fn formula_key(source: &str, display: bool) -> String {
+    format!("{}{}", if display { 'd' } else { 'i' }, source)
+}
+
+/// The page's formulas, each once, as `formula_key` names them.
+pub fn formulas(markdown: &str) -> Vec<String> {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_MATH | Options::ENABLE_GFM;
+    let mut found = std::collections::BTreeSet::new();
+    for event in Parser::new_ext(markdown, options) {
+        match event {
+            Event::InlineMath(source) => {
+                found.insert(formula_key(&source, false));
+            }
+            Event::DisplayMath(source) => {
+                // (alone in its paragraph it is on lines of its own; else in the line: both are asked for)
+                found.insert(formula_key(&source, true));
+                found.insert(formula_key(&source, false));
+            }
+            _ => {}
+        }
+    }
+    found.into_iter().collect()
+}

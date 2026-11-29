@@ -1,0 +1,21 @@
+[package]
+name = "infinity-paper-math"
+version = "0.1.0"
+edition = "2021"
+description = "Sets the notebook's formulas: KaTeX, in Rust, written out as marks for the paper to place"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# At one exact version each: the same formula is then the same marks, wherever it is set.
+[dependencies]
+wasm-bindgen = "=0.2.100"
+# KaTeX, in Rust (katex-rs), and where each of its marks goes (katex-native).
+katex-native = "=0.1.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+[workspace]
