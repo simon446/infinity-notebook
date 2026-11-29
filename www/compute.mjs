@@ -223,7 +223,7 @@ function show(root, state, answer) {
 export function compute(root) {
   let state = pages.get(root);
   if (!state) {
-    state = { key: undefined, values: [], written: new Map(), running: false, wanted: false };
+    state = { cells: undefined, values: [], written: new Map(), running: false, wanted: false };
     pages.set(root, state);
     state.again = async () => {
       if (state.running) {
@@ -245,11 +245,19 @@ export function compute(root) {
       state.running = false;
     };
   }
-  const key = JSON.stringify([...root.querySelectorAll(".cell[data-cell]")].map((cell) => cell.dataset.source));
-  if (key !== state.key) {
-    state.key = key;
-    state.values = [];
+  // The program may have changed: more of the page has been read out, or it
+  // has been edited. The controls of the blocks before the first that
+  // differs are the same controls, and stay where the reader put them;
+  // those from there on start afresh.
+  const cells = [...root.querySelectorAll(".cell[data-cell]")].map((cell) => cell.dataset.source);
+  const before = state.cells ?? [];
+  let same = 0;
+  while (same < cells.length && same < before.length && cells[same] === before[same]) same++;
+  if (same < before.length || cells.length !== before.length) {
+    const kept = (state.answer?.controls ?? []).filter((control) => control.cell < same).length;
+    state.values = state.values.slice(0, kept);
   }
+  state.cells = cells;
   // What was there before the page was rendered again goes straight back,
   // so that nothing blinks while the program runs.
   for (const value of root.querySelectorAll(".computed")) {
