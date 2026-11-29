@@ -26,6 +26,7 @@
 
     <style>
         @font-face { font-family: 'Comic Mono'; font-weight: normal; font-display: swap; src: url(./fonts/ComicMono.ttf) format('truetype'); }
+        @font-face { font-family: 'Comic Relief'; font-display: swap; src: url(./fonts/ComicRelief-Regular.woff2) format('woff2'); }
         @font-face { font-family: 'Comic Mono'; font-weight: bold; font-display: swap; src: url(./fonts/ComicMono-Bold.ttf) format('truetype'); }
 
         /* The notebook's own emoji, Noto Color Emoji, in pieces that are only
@@ -527,9 +528,59 @@
         .reading details > :not(summary) ~ * { margin-top: var(--line); }
 
         /* Math: typeset, at the size of the writing. A long formula scrolls. */
-        .reading .math .katex { font-size: 1.1em; }
-        .reading .math.display { overflow-x: auto; overflow-y: hidden; text-align: center; }
+        .reading .math.display { text-align: center; }
         .reading .math.display .katex-display { margin: 0; }
+
+        /* Math on lines of its own is written by hand on squared paper, as
+           code is: three characters to a square, its lines on the rules
+           (extras.mjs moves it there). In the hand code is written in, or
+           its sister with the Greek letters and the signs of math. */
+        .reading .math.display.cells .katex { font-size: 17px; line-height: 1.2; }
+        .reading .math.display.cells .katex,
+        .reading .math.display.cells .katex :is(.mathnormal, .mathit, .mathrm, .textrm, .mainrm, .mathbf, .textbf, .mathsf, .textsf, .mathtt, .texttt) {
+            font-family: 'Comic Relief', KaTeX_Main, 'Comic Sans MS', cursive;
+            font-style: normal;
+        }
+        .reading .math.display.cells .katex .amsrm { font-family: 'Comic Relief', KaTeX_AMS; }
+        .reading .math.display.cells .katex-display > .katex { text-align: left; }
+        .reading .math.display.squared .katex-display { position: relative; }
+        /* (KaTeX leans its own letters; these stand straight in their cells) */
+        .reading .math.display.cells .cell { display: inline-block; margin-right: 0 !important; text-align: center; white-space: nowrap; }
+        /* the room around a sign is a whole cell */
+        .reading .math.display.cells .mspace:is([style*="0.1667em"], [style*="0.2222em"], [style*="0.2778em"]) { margin-right: calc(var(--line) / 3) !important; }
+        .reading .math.display.cells .frac-line { border-bottom-width: 1.5px; }
+        /* The big signs (a sum, an integral) in the same hand, and all of it
+           a little unsteady, as lines drawn without a ruler are. */
+        .reading .math .katex .op-symbol { font-family: 'Comic Relief', KaTeX_Size2; }
+        .reading .math .katex .op-symbol.large-op { position: relative; top: .2em; font-size: 1.45em; line-height: 1; }
+        .reading .math.display.cells .katex-html { filter: url(#unsteady); }
+        /* Math within a line of writing is in the hand of that writing. */
+        .reading .math:not(.display) .katex { font-size: 1em; }
+        .reading .math:not(.display) .katex,
+        .reading .math:not(.display) .katex :is(.mathnormal, .mathit, .mathrm, .textrm, .mainrm, .mathbf, .textbf, .mathsf, .textsf) {
+            font-family: 'Handlee', 'Comic Relief', KaTeX_Main, cursive;
+            font-style: normal;
+        }
+        .reading .math:not(.display) .katex .mathnormal { margin-right: 0 !important; }
+        .reading .math.display.squared {
+            position: relative;
+            isolation: isolate;
+            box-sizing: border-box;
+            width: calc(50% + 50vw - 16px);
+            width: calc(round(down, 50% + 50vw - 16px, var(--line)) + 1px);
+        }
+        .reading .math.display.squared::before {
+            content: '';
+            position: absolute;
+            z-index: -1;
+            left: 0;
+            top: calc(-1px - var(--shift-text, 9px));
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / var(--line) 100%;
+        }
+        /* One too wide for the page is smaller, on a ground of its own. */
+        .reading .math.display.small .katex-display { display: inline-block; padding: 4px 10px; background: var(--ground); border-radius: 8px; }
         .reading .math:not(.typeset) { font-family: var(--mono); font-size: 16px; }
 
         /* Code in colour: a few inks, quiet enough for a notebook. */
@@ -735,6 +786,13 @@
 </head>
 
 <body>
+    <!-- What makes the lines of a formula a little unsteady (see .katex-html). -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <filter id="unsteady" x="-5%" y="-150%" width="110%" height="400%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="noise"/>
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+    </svg>
     <main class="notebook">
         <div class="corner">
             <button id="edit" class="icon edit" type="button" aria-label="Edit this page" title="Edit this page">
@@ -806,6 +864,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-LZNOUVAL.js"></script>
+    <script type="module" src="./index-TRACTK47.js"></script>
 </body>
 </html>

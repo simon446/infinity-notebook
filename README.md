@@ -66,6 +66,7 @@ Actions runs this build and commits the result to `docs/`, which GitHub Pages se
 
 - <a href="https://codepen.io/MarcMalignan/pen/QbaXGg">Paper Styling by Marc Malignan</a>
 - [Comic Mono](https://dtinth.github.io/comic-mono-font/) by Shannon Miwa and dtinth (MIT), the hand that code is written in
+- [Comic Relief](https://fonts.google.com/specimen/Comic+Relief) by Jeff Davis (OFL), the hand that math is written in
 - [Noto Color Emoji](https://fonts.google.com/noto/specimen/Noto+Color+Emoji) by Google (OFL), for all emoji
 - https://github.com/3b1b/videos
 - [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) by Hugging Face (Apache-2.0)

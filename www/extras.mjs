@@ -204,10 +204,121 @@ function typesetMath(root) {
         displayMode: piece.classList.contains("display"),
         throwOnError: false,
         errorColor: "#c8452f",
+        // rows of an aligned formula a line of the page apart (see squareMath)
+        macros: { "\\arraystretch": String((LINE / MATH_SIZE - 0.3) / 1.2) },
       });
+      if (piece.classList.contains("display")) inCells(piece);
     } catch {
       // not math after all: leave the text
     }
+  }
+}
+
+// Math on lines of its own is written on squared paper, as code is, and as
+// math is by hand: three characters to a square, its lines on the rules of
+// the page. KaTeX lays the formula out; this then moves what it wrote into
+// the squares.
+const MATH_SIZE = 17;  // the size math is written at, as in index.html
+const CELL = LINE / 3; // the room of one character
+const BAR_BELOW = 13;  // how far under the rule the line of a formula with a fraction is
+
+/** Gives every character of a formula the room of one cell, and whatever else is in it whole cells. */
+function inCells(piece) {
+  const written = piece.querySelector(".katex-html");
+  if (!written) return;
+  const small = (element) => element.closest(".msupsub, .katex-sizing:not(.reset-size6.size6), .sizing:not(.reset-size6.size6)");
+  // each character on its own in a cell
+  for (const element of written.querySelectorAll("span")) {
+    if (element.children.length > 0 || element.textContent === "" || small(element)) continue;
+    if (!element.matches(".mord, .mbin, .mrel, .mopen, .mclose, .mpunct, .mop, .minner") || element.matches(".op-symbol, .delimsizing, .text *")) continue;
+    const characters = [...element.textContent].length;
+    element.classList.add("cell");
+    element.style.width = `${characters * CELL}px`;
+  }
+  piece.classList.add("cells");
+}
+
+/** Pads what is not whole cells wide (a fraction, a root, a power) up to whole cells. */
+function wholeCells(piece) {
+  const rows = [...piece.querySelectorAll(".katex-html .katex-base, .katex-html .mtable .vlist > span > .mord")];
+  for (const row of rows) {
+    for (const part of row.children) {
+      if (part.classList.contains("katex-strut") || part.classList.contains("cell") || part.classList.contains("mspace")) continue;
+      part.style.marginRight = "";
+      const width = part.getBoundingClientRect().width;
+      const over = width % CELL;
+      if (width > 0 && over > 0.3 && CELL - over > 0.3) part.style.marginRight = `${CELL - over}px`;
+    }
+  }
+}
+
+/** Where the baseline of `element` is, on the screen. */
+function baselineOf(element) {
+  const probe = document.createElement("span");
+  probe.style.cssText = "display:inline-block;width:0;height:0";
+  element.prepend(probe);
+  const at = probe.getBoundingClientRect().top;
+  probe.remove();
+  return at;
+}
+
+/**
+ * Stands a formula on the rules: its line of writing on a rule, or, when
+ * it has a fraction in it, the fraction's bar halfway between two rules,
+ * with what is over the bar on the rule above and what is under it on the
+ * rule below. One too wide for the page is made smaller instead, and is
+ * then on a ground of its own, as a table is.
+ */
+function squareMath(root) {
+  for (const piece of root.querySelectorAll(".math.display.cells")) {
+    const written = piece.querySelector(".katex-html");
+    const formula = piece.querySelector(".katex");
+    const moved = piece.querySelector(".katex-display");
+    piece.classList.remove("squared", "small");
+    piece.style.height = formula.style.zoom = moved.style.top = "";
+    for (const part of written.querySelectorAll("[data-moved]")) part.style.transform = "";
+    const room = piece.clientWidth;
+    wholeCells(piece);
+    const box = () => { const range = document.createRange(); range.selectNodeContents(written); return range.getBoundingClientRect(); };
+    let ink = box();
+    const wide = Math.max(...[...written.querySelectorAll(".katex-base")].map((part) => part.getBoundingClientRect().right)) - written.getBoundingClientRect().left;
+    if (wide > room + 0.5) {
+      piece.classList.add("small");
+      formula.style.zoom = (room - 24) / wide;
+      continue; // snap() then gives it whole lines
+    }
+    piece.classList.add("squared");
+    const table = written.querySelector(".mtable");
+    const baseline = baselineOf(table?.querySelector(".vlist > span > .mord") ?? written.querySelector(".katex-base"));
+    // The fractions of the line itself (not those within a fraction or a
+    // power): what is over the bar goes on a rule and what is under it on
+    // the next, with the bar between the two.
+    const fractions = table ? [] : [...written.querySelectorAll(".mfrac")].filter((bar) => !bar.closest(".msupsub") && !bar.parentElement.closest(".mfrac"));
+    for (const bar of fractions) {
+      const parts = bar.querySelector(".vlist-r > .vlist")?.children;
+      if (!parts || parts.length < 3) continue;
+      const [under, over] = [parts[0], parts[parts.length - 1]];
+      for (const [part, wanted] of [[over, baseline - BAR_BELOW], [under, baseline - BAR_BELOW + LINE]]) {
+        const content = part.querySelector(".mord") ?? part;
+        part.dataset.moved = "yes";
+        part.style.transform = `translateY(${wanted - baselineOf(content)}px)`;
+      }
+    }
+    ink = box();
+    // (the box counts the room KaTeX leaves around the writing, not only its ink)
+    let [above, below] = [baseline - ink.top, ink.bottom - baseline];
+    if (fractions.length > 0) [above, below] = [Math.max(above, BAR_BELOW + MATH_SIZE), Math.max(below, LINE - BAR_BELOW + 4)];
+    const shift = parseFloat(getComputedStyle(piece).getPropertyValue("--shift-text")) || 9;
+    // Rule k is this far below the top of the block. Writing stands on a
+    // rule; the line of a formula with a fraction in it is lower, so that
+    // what is over the bar stands on the rule.
+    const rule = (k) => k * LINE - shift - 1;
+    const low = fractions.length > 0 ? BAR_BELOW : 0;
+    let line = 1;
+    while (rule(line) + low - above < -9) line++;
+    const top = rule(line) + low - (baseline - piece.getBoundingClientRect().top);
+    moved.style.top = `${top}px`;
+    piece.style.height = `${Math.max(line, Math.ceil((rule(line) + low + below - 4) / LINE)) * LINE}px`;
   }
 }
 
@@ -221,15 +332,16 @@ function typesetMath(root) {
 export function snap(root) {
   fitTables(root);
   markTurns(root);
+  squareMath(root);
   for (const block of root.children) {
-    // (a diagram sets its own height, and code is whole lines by its styling)
-    if (block.classList.contains("diagram") || block.tagName === "PRE") continue;
+    // (a diagram sets its own height, as does math on the squares, and code is whole lines by its styling)
+    if (block.classList.contains("diagram") || block.classList.contains("squared") || block.tagName === "PRE") continue;
     block.style.paddingTop = block.style.paddingBottom = "";
     const over = block.getBoundingClientRect().height % LINE;
     if (over < 0.5 || LINE - over < 0.5) continue;
     // A formula on lines of its own sits in the middle of them, and so
     // does a table that has been made smaller, with some room around it.
-    const small = block.matches(".table.small");
+    const small = block.matches(".table.small, .math.small");
     const centred = small || block.matches(".math.display");
     const room = LINE - over + (small && LINE - over < 12 ? LINE : 0);
     block.style.paddingBottom = `${room / (centred ? 2 : 1)}px`;

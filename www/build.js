@@ -23,6 +23,9 @@ async function build() {
   // The hand that code is written in.
   for (const font of ["ComicMono.ttf", "ComicMono-Bold.ttf"]) copy(path.join("node_modules", "comic-mono", font), path.join("fonts", font));
 
+  // The hand that math is written in.
+  copy(path.join("comic-relief", "ComicRelief-Regular.woff2"), path.join("fonts", "ComicRelief-Regular.woff2"));
+
   // The emoji of the notebook, in a folder named after their contents: a
   // browser holds on to a font for long, and would not notice a new one
   // under the old name.
