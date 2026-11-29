@@ -23,10 +23,14 @@ async function build() {
   // The hand that code is written in.
   for (const font of ["ComicMono.ttf", "ComicMono-Bold.ttf"]) copy(path.join("node_modules", "comic-mono", font), path.join("fonts", font));
 
-  // The emoji of the notebook.
-  for (const font of fs.readdirSync(path.join(__dirname, "noto-emoji"))) {
-    if (font.endsWith(".woff2")) copy(path.join("noto-emoji", font), path.join("noto-emoji", font));
-  }
+  // The emoji of the notebook, in a folder named after their contents: a
+  // browser holds on to a font for long, and would not notice a new one
+  // under the old name.
+  const emoji = fs.readdirSync(path.join(__dirname, "noto-emoji")).filter((font) => font.endsWith(".woff2")).sort();
+  const emojiHash = crypto.createHash("sha256");
+  for (const font of emoji) emojiHash.update(fs.readFileSync(path.join(__dirname, "noto-emoji", font)));
+  const emojiFolder = `noto-emoji-${emojiHash.digest("hex").slice(0, 10)}`;
+  for (const font of emoji) copy(path.join("noto-emoji", font), path.join(emojiFolder, font));
 
   // What typeset math needs besides its script: a style sheet and its fonts
   // (the compact format only; every current browser reads it).
@@ -81,7 +85,8 @@ async function build() {
 
   const page = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   if (!page.includes('src="./index.js"')) throw new Error("index.html does not load ./index.js");
-  fs.writeFileSync(path.join(dist, "index.html"), page.replace('src="./index.js"', `src="./${script}"`));
+  if (!page.includes("url(./noto-emoji/")) throw new Error("index.html does not name the emoji fonts");
+  fs.writeFileSync(path.join(dist, "index.html"), page.replace('src="./index.js"', `src="./${script}"`).replaceAll("url(./noto-emoji/", `url(./${emojiFolder}/`));
 }
 
 build().catch((error) => {
