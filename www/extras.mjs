@@ -97,6 +97,37 @@ function colourCode(root) {
   markTurns(root);
 }
 
+const EMOJI_IN_CODE = /[\u{1F1E6}-\u{1F1FF}]{2}|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:[\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic}\uFE0F?|[\u{E0020}-\u{E007F}])*/gu;
+
+/**
+ * Code is written three characters to a square, and an emoji is wider than
+ * a character: each is given the room of exactly two, as in a terminal, so
+ * that what follows it is still in step.
+ */
+function widenEmoji(root) {
+  for (const row of root.querySelectorAll("pre .row")) {
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.parentElement.closest(".wide") && node.data.search(EMOJI_IN_CODE) >= 0) texts.push(node);
+    }
+    for (const node of texts) {
+      const pieces = [];
+      let at = 0;
+      for (const found of node.data.matchAll(EMOJI_IN_CODE)) {
+        if (found.index > at) pieces.push(node.data.slice(at, found.index));
+        const wide = document.createElement("span");
+        wide.className = "wide";
+        wide.textContent = found[0];
+        pieces.push(wide);
+        at = found.index + found[0].length;
+      }
+      if (at < node.data.length) pieces.push(node.data.slice(at));
+      node.replaceWith(...pieces);
+    }
+  }
+}
+
 /**
  * Marks where a line of code too long for the page has been broken: a small
  * arrow after the last character before the break. A space that the line
@@ -104,6 +135,7 @@ function colourCode(root) {
  * that it shows whether there is one.
  */
 function markTurns(root) {
+  widenEmoji(root);
   const range = document.createRange();
   for (const row of root.querySelectorAll("pre .row")) {
     for (const mark of row.querySelectorAll(".turn")) mark.remove();
@@ -259,7 +291,7 @@ for (const [hex, colour] of Object.entries(STAND_INS)) {
 }
 const STAND_IN = new RegExp(`${Object.keys(STAND_INS).join("|")}|rgb\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*\\)`, "gi");
 // (the notebook's own emoji only where the browser can draw them: index.html)
-const EMOJI = globalThis.CSS?.supports?.("font-tech(color-COLRv1)") ? "'Noto Color Emoji', " : "";
+const EMOJI = ["COLRv1", "sbix"].some((kind) => globalThis.CSS?.supports?.(`font-tech(color-${kind})`)) ? "'Noto Color Emoji', " : "";
 const FONT = `Handlee, ${EMOJI}'Comic Sans MS', cursive`;
 
 let mermaid;                    // the library, once a page has needed it

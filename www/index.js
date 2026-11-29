@@ -411,7 +411,7 @@ const NOTEBOOK_ICON = new URL('./favicon.ico', document.baseURI).href;
 const EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*|[\u{1F1E6}-\u{1F1FF}]{2})/u;
 const emojiIcons = new Map();
 // The notebook's own emoji, where the browser can draw that kind of font (index.html).
-const OWN_EMOJI = window.CSS?.supports?.('font-tech(color-COLRv1)') ?? false;
+const OWN_EMOJI = ['COLRv1', 'sbix'].some((kind) => window.CSS?.supports?.(`font-tech(color-${kind})`));
 let iconWanted; // the emoji the tab's icon is to be, if any
 
 /** An emoji as a picture for the tab. */
