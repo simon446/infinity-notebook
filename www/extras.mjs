@@ -258,7 +258,7 @@ for (const [hex, colour] of Object.entries(STAND_INS)) {
   SWAPS.set(`rgb(${r},${g},${b})`, colour);
 }
 const STAND_IN = new RegExp(`${Object.keys(STAND_INS).join("|")}|rgb\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*\\)`, "gi");
-const FONT = "Handlee, 'Comic Sans MS', cursive";
+const FONT = "Handlee, OpenMoji, 'Comic Sans MS', cursive";
 
 let mermaid;                    // the library, once a page has needed it
 let drawing = Promise.resolve(); // it draws one diagram at a time

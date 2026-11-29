@@ -410,6 +410,7 @@ const NOTEBOOK_ICON = new URL('./favicon.ico', document.baseURI).href;
 // An emoji, with what may be joined to it: a skin tone, another emoji, a flag's second letter.
 const EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*|[\u{1F1E6}-\u{1F1FF}]{2})/u;
 const emojiIcons = new Map();
+let iconWanted; // the emoji the tab's icon is to be, if any
 
 /** An emoji as a picture for the tab. */
 function emojiIcon(emoji) {
@@ -418,7 +419,7 @@ function emojiIcon(emoji) {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = size;
         const context = canvas.getContext('2d');
-        context.font = `${size * 0.85}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+        context.font = `${size * 0.85}px OpenMoji, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
         context.textBaseline = 'alphabetic';
         // in the middle, by where its ink is and not by its line
         const ink = context.measureText(emoji);
@@ -443,7 +444,14 @@ function showTitle(markdown) {
     const title = editor.title(markdown) ?? "";
     const emoji = EMOJI.exec(title)?.[0];
     window.document.title = (emoji ? title.slice(emoji.length).trim() : title) || "Notes";
-    showIcon(emoji ? emojiIcon(emoji) : NOTEBOOK_ICON);
+    iconWanted = emoji;
+    if (!emoji) {
+        showIcon(NOTEBOOK_ICON);
+        return;
+    }
+    // Drawn once the notebook's own emoji are there (or cannot be had).
+    const draw = () => { if (iconWanted === emoji) showIcon(emojiIcon(emoji)); };
+    (document.fonts?.load('54px OpenMoji', emoji) ?? Promise.resolve()).then(draw, draw);
 }
 
 async function showPage() {
