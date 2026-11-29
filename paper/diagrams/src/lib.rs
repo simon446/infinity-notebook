@@ -362,7 +362,9 @@ mod tests {
     fn a_flowchart_is_drawn() {
         let drawing = draw(FLOW).expect("a flowchart");
         assert!(drawing.width > 0.0 && drawing.height > 0.0);
-        assert!(drawing.marks.iter().any(|mark| matches!(mark, Mark::Writing { text, .. } if text.contains("Start"))));
+        // (a word may be several runs: a new one starts where the font moves two letters closer)
+        let said: String = drawing.marks.iter().filter_map(|mark| if let Mark::Writing { text, .. } = mark { Some(text.as_str()) } else { None }).collect();
+        assert!(said.contains("Start") && said.contains("Is it?") && said.contains("Done"), "{said}");
         assert!(drawing.marks.iter().any(|mark| matches!(mark, Mark::Picture { name, .. } if name == "1f355")));
         // (in the page's own inks, not in colours of its own)
         assert!(drawing.marks.iter().any(|mark| matches!(mark, Mark::Stroke { ink: Ink::Ink, .. })));
