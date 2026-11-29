@@ -235,9 +235,25 @@ function inCells(piece) {
     element.classList.add("cell");
     element.style.width = `${characters * CELL}px`;
   }
-  // an integral sign is drawn tall, from its lower limit to its upper one
+  // An integral sign is drawn tall, and its limits are written at its two
+  // ends, over and under it, as by hand (KaTeX sets them to its right).
   for (const sign of written.querySelectorAll(".op-symbol.large-op")) {
-    if (sign.textContent === "\u222B") sign.classList.add("tall");
+    if (sign.textContent !== "\u222B") continue;
+    sign.classList.add("tall");
+    const scripts = sign.nextElementSibling;
+    if (!scripts?.classList.contains("msupsub")) continue;
+    const limits = [...scripts.querySelectorAll(".vlist > span")].filter((limit) => limit.textContent.trim() !== "" && limit.querySelector(".mtight"));
+    limits.sort((one, other) => one.getBoundingClientRect().top - other.getBoundingClientRect().top);
+    // with one limit only, it is the lower one unless it stands above the middle of the sign
+    const middle = sign.getBoundingClientRect().top + sign.getBoundingClientRect().height / 2;
+    limits.forEach((limit, index) => {
+      const upper = limits.length === 2 ? index === 0 : limit.getBoundingClientRect().bottom < middle;
+      const written = document.createElement("span");
+      written.className = `limit ${upper ? "upper" : "lower"}`;
+      written.append(...(limit.querySelector(".mtight")?.childNodes ?? []));
+      sign.append(written);
+    });
+    scripts.remove();
   }
   piece.classList.add("cells");
 }
@@ -319,10 +335,12 @@ function squareMath(root) {
     const rule = (k) => k * LINE - shift - 1;
     const low = fractions.length > 0 ? BAR_BELOW : 0;
     let line = 1;
-    while (rule(line) + low - above < -9) line++;
+    // (what reaches a little over the top rule, or under the bottom one, as
+    // the limits of an integral do, has the empty line between blocks for it)
+    while (rule(line) + low - above < -14) line++;
     const top = rule(line) + low - (baseline - piece.getBoundingClientRect().top);
     moved.style.top = `${top}px`;
-    piece.style.height = `${Math.max(line, Math.ceil((rule(line) + low + below - 4) / LINE)) * LINE}px`;
+    piece.style.height = `${Math.max(line, Math.ceil((rule(line) + low + below - 12) / LINE)) * LINE}px`;
   }
 }
 
