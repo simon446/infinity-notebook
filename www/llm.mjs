@@ -8,9 +8,9 @@
 import { Tokenizer } from "@huggingface/tokenizers";
 
 // No page is longer than this many characters. What a page can hold is really
-// set by its link (see MAX_LINK_LENGTH in index.js); this is for text so
+// set by its link (see maxPageBits in index.js); this is for text so
 // predictable, or page numbers so long, that the link would not stop them.
-export const MAX_TEXT_LENGTH = 18000;
+export const MAX_TEXT_LENGTH = 24000;
 
 // Bump when the files in model/ change, so browsers drop their stored copies.
 const MODEL_CACHE = "infinity-notebook-model-v3";

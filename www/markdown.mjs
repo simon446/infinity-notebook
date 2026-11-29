@@ -35,15 +35,22 @@ const rows = (code) => code.replace(/\n$/, "").split("\n").map((line) => `<span 
 rules.code_block = (tokens, index) => `<pre><code>${rows(tokens[index].content)}</code></pre>\n`;
 rules.fence = (tokens, index, _options, env) => {
   const token = tokens[index];
+  // On a page that is still being read out, the last block may not be all
+  // there yet: it is whole once its closing fence has come.
+  const growing = () => env.growing && tokens.slice(index + 1).every((later) => later.nesting === -1)
+    && !/\n\s*(`{3,}|~{3,})\s*$/.test(env.source);
+  // A ```sketch block is a drawing (sketch.mjs). It is rendered as its
+  // source, which extras.mjs then draws: also while it is still arriving,
+  // stroke by stroke.
+  if (token.info.trim().toLowerCase() === "sketch") {
+    return `<figure class="sketch${growing() ? " unfinished" : ""}" data-source="${escapeHtml(token.content)}"></figure>\n`;
+  }
   if (token.info.trim().toLowerCase() !== "mermaid") {
     const language = token.info.trim().split(/\s+/)[0];
     return `<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ""}>${rows(token.content)}</code></pre>\n`;
   }
   const source = escapeHtml(token.content);
-  // On a page that is still being read out, the last diagram may not be all
-  // there yet: it is whole once its closing fence has come.
-  const unfinished = env.growing && tokens.slice(index + 1).every((later) => later.nesting === -1)
-    && !/\n\s*(`{3,}|~{3,})\s*$/.test(env.source);
+  const unfinished = growing();
   return `<figure class="diagram${unfinished ? " unfinished" : ""}" data-source="${source}"><pre><code>${source}</code></pre></figure>\n`;
 };
 

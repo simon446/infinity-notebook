@@ -13,7 +13,7 @@ import { Fragment, Schema, Slice } from "prosemirror-model";
 import { EditorState, Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 
-import { coloursOf, EMOJI_IN_CODE, enhance } from "./extras.mjs";
+import { coloursOf, drawSketch, EMOJI_IN_CODE, enhance } from "./extras.mjs";
 import { linkify, markdownIt, titleOf } from "./markdown.mjs";
 
 // ---------------------------------------------------------------- editing
@@ -459,6 +459,15 @@ export function createEditor(source, reading, { onEdit, onSubmit, onState }) {
         const html = block.outerHTML;
         const shown = reading.children[index];
         if (shown?.renderedFrom === html) return;
+        // A sketch that has changed (it is being read out, stroke by
+        // stroke) is drawn again where it is, so that it does not flicker.
+        if (shown?.classList.contains("sketch") && block.classList.contains("sketch")) {
+          shown.renderedFrom = html;
+          shown.dataset.source = block.dataset.source;
+          shown.classList.toggle("unfinished", block.classList.contains("unfinished"));
+          drawSketch(shown);
+          return;
+        }
         block.renderedFrom = html;
         if (shown) shown.replaceWith(block);
         else reading.append(block);
@@ -485,6 +494,48 @@ export function createEditor(source, reading, { onEdit, onSubmit, onState }) {
     hasFocus: () => view.hasFocus(),
 
     focus: () => view.focus(),
+
+    /**
+     * The sketch the cursor is in: its text, and the lines its block takes
+     * (`from` to `to`). Where the cursor is in none, the text is empty and
+     * `after` is the line a new sketch would go under.
+     */
+    sketchAtCursor() {
+      const lines = [];
+      view.state.doc.forEach((line) => lines.push(line.textContent));
+      const here = view.state.doc.resolve(view.state.selection.head).index(0);
+      let open;
+      for (let index = 0; index < lines.length; index++) {
+        const fenced = FENCE.exec(lines[index]);
+        if (open === undefined) {
+          if (fenced) open = { from: index, fence: fenced[1], sketch: lines[index].trim().slice(fenced[1].length).trim().toLowerCase() === "sketch" };
+        } else if (fenced && fenced[1][0] === open.fence[0] && fenced[1].length >= open.fence.length && lines[index].trim() === fenced[1]) {
+          if (open.sketch && here >= open.from && here <= index) return { from: open.from, to: index, text: lines.slice(open.from + 1, index).join("\n") };
+          open = undefined;
+        }
+      }
+      return { after: here, text: "" };
+    },
+
+    /** Puts the sketch `text` where `place` (from sketchAtCursor) says; with no text, takes the sketch away. */
+    putSketch(text, place) {
+      const { doc } = view.state;
+      const start = (index) => { let at = 0; for (let line = 0; line < index; line++) at += doc.child(line).nodeSize; return at; };
+      const block = text === "" ? [] : ["```sketch", ...text.split("\n"), "```"];
+      let [from, to, lines] = [0, 0, block];
+      if (place.from !== undefined) {
+        [from, to] = [start(place.from), start(place.to + 1)];
+        if (lines.length === 0 && doc.childCount === place.to - place.from + 1) lines = [""];
+      } else {
+        if (block.length === 0) return;
+        const current = doc.child(place.after).textContent;
+        const next = place.after + 1 < doc.childCount ? doc.child(place.after + 1).textContent : undefined;
+        if (current === "") [from, to] = [start(place.after), start(place.after + 1)];
+        else [from, to, lines] = [start(place.after + 1), start(place.after + 1), ["", ...block]];
+        if (next !== undefined && next !== "") lines = [...lines, ""];
+      }
+      view.dispatch(view.state.tr.replaceWith(from, to, lines.map(lineNode)).scrollIntoView());
+    },
 
     /** The title of the page, or of `markdown`. */
     title: (markdown = editor.getMarkdown()) => titleOf(markdown),

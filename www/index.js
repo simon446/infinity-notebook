@@ -1,6 +1,6 @@
 import initWasm, * as wasm from "./pkg/infinity_notebook.js";
 import { createEditor } from "./editor.mjs";
-import { qrPng, qrSvg } from "./qr.mjs";
+import { qrCapacity, qrPieces, qrPng, qrSvg } from "./qr.mjs";
 
 await initWasm();
 wasm.init();
@@ -297,22 +297,21 @@ function write(markdown, growing = false) {
 
 /** Lights up the formatting buttons that apply at the cursor. */
 function showFormatting() {
-    for (const button of tools.querySelectorAll('button')) {
+    for (const button of tools.querySelectorAll('button[data-format]')) {
         button.setAttribute('aria-pressed', editor.active(button.dataset.format));
     }
 }
 
-// A page holds what fits in a QR code: the short link to it (see shortLink)
-// may be this long, which is what the largest QR code holds (version 40, with
-// the least error correction, takes 2953 bytes). It is far below what browsers
-// accept in an address, but more than some chat messages allow.
-const MAX_LINK_LENGTH = 2953;
+// A page holds what fits in a QR code: the largest there is, with the link
+// to the page written the way a QR code holds most of (see qr.mjs). The short
+// link to such a page is some 3900 characters: far below what browsers accept
+// in an address, but more than some chat messages allow.
 // Longer than this cannot fit however predictable the text; not worth trying.
-const MAX_PAGE_LENGTH = 18000;
+const MAX_PAGE_LENGTH = 24000;
 
-/** The largest page number, in bits, whose short link is short enough. */
+/** The largest page number, in bits, whose link fits in a QR code. */
 function maxPageBits() {
-    return 6 * (MAX_LINK_LENGTH - (window.location.href.split('#')[0].length + 1));
+    return qrCapacity(window.location.href.split('#')[0]);
 }
 
 /**
@@ -354,7 +353,8 @@ function shortLink(number) {
 // the older #p<page number> lead to the same pages.
 function pageNumberFromHash() {
     const hash = window.location.hash;
-    const decimal = /^#p(?:age=)?(\d+)$/.exec(hash);
+    // (#page=123, its older form #p123, and #.123, which is what a QR code holds)
+    const decimal = /^#(?:p(?:age=)?|\.)(\d+)$/.exec(hash);
     let number;
     if (decimal) {
         number = BigInt(decimal[1]);
@@ -932,8 +932,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sav
 
 tools.addEventListener('mousedown', (e) => e.preventDefault()); // keep the cursor on the page
 tools.addEventListener('click', function (e) {
-    const button = e.target.closest('button');
+    const button = e.target.closest('button[data-format]');
     if (button && !busy) editor.run(button.dataset.format);
+});
+
+// The drawing board: on the sketch the cursor is in, or for a new one there.
+document.getElementById('sketch-button').addEventListener('click', async function () {
+    if (busy) return;
+    const place = editor.sketchAtCursor();
+    const { openSketcher } = await import('./sketcher.mjs');
+    const sketch = await openSketcher(place.text);
+    if (sketch !== undefined && sketch !== place.text) editor.putSketch(sketch, place);
+    editor.focus();
 });
 
 // The page number shows the page's name, and its digits while being edited.
@@ -1066,15 +1076,15 @@ linkButton.addEventListener('click', async function () {
     }, copied ? 3500 : 12000);
 });
 
-// The QR code of the page's short link, copied as a picture. It is also shown,
+// The QR code of a link to the page, copied as a picture. It is also shown,
 // so that it can be scanned straight off the screen.
 qrButton.addEventListener('click', async function () {
     if (busy) return;
-    const link = shortLink(pageNumber);
+    const pieces = qrPieces(window.location.href.split('#')[0], pageNumber);
     let svg, png;
     try {
-        svg = qrSvg(link);
-        png = qrPng(link);
+        svg = qrSvg(pieces);
+        png = qrPng(pieces);
     } catch {
         showNote("This page's link is too long for a QR code.", { seconds: 5 });
         return;

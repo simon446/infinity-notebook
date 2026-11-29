@@ -11,8 +11,16 @@ arithmetic coder (`src/coder.rs`) spends about `-log2(probability)` bits on it. 
 bits are the page number (the `#page=123...` in the URL), so text the model finds likely lands
 on low page numbers. The link button copies a shorter address for the same page, with the
 number written in base 64 (`#Kx9...`). A page may hold as much as
-fits in a QR code: a short link of 2953 characters, which is several thousand characters of
-ordinary writing.
+fits in the largest QR code, about 23,000 bits of page number, which is several thousand
+characters of ordinary writing. (The QR code holds a link made for it, `HTTPS://HOST/#.123...`:
+capitals and decimal digits take a QR code fewer bits than the short link's letters do.)
+
+A page can hold small drawings too. A sketch is a ```` ```sketch ```` block of plain text
+(`www/sketch.mjs`): shapes and freehand strokes on a coarse grid, in the order they were
+drawn, which the same model compresses along with the writing. The **Sketch** button opens
+a drawing board that straightens lines, turns boxes and circles drawn by hand into shapes
+and thins strokes out as they are drawn; a page being read out draws its sketches stroke
+by stroke.
 
 Decoding a page needs exactly the numbers that were produced when it was encoded, on every
 device. So the model does not run on a general runtime or a GPU but in `src/model.rs`, a

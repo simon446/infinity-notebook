@@ -635,6 +635,77 @@
         .hljs-emphasis { font-style: italic; }
         .hljs-strong { font-weight: bold; }
 
+        /* A sketch is drawn on the squared paper code and math are written
+           on: its own squares are those of the page (extras.mjs draws it). */
+        .reading .sketch {
+            position: relative;
+            isolation: isolate;
+            margin-left: 0;
+            margin-right: 0;
+            margin-bottom: 0;
+            box-sizing: border-box;
+            width: calc(50% + 50vw - 16px);
+            width: calc(round(down, 50% + 50vw - 16px, var(--line)) + 1px);
+            min-height: var(--line);
+        }
+        .reading .sketch::before {
+            content: '';
+            position: absolute;
+            z-index: -1;
+            left: 0;
+            top: calc(-1px - var(--shift-text, 9px));
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / var(--line) 100%;
+        }
+        .reading .sketch svg { position: absolute; left: 0; top: calc(-1px - var(--shift-text, 9px)); overflow: visible; color: var(--ink); }
+        .sketch svg path { fill: none; }
+        .sketch svg .stroke { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+        /* One wider than the window is smaller, on a ground of its own. */
+        .reading .sketch.small::before { display: none; }
+        .reading .sketch.small svg { position: static; display: block; width: 100%; height: auto; background: var(--ground); border-radius: 8px; }
+
+        /* The drawing board. */
+        .sketcher {
+            max-width: calc(100% - 12px);
+            max-height: calc(100% - 12px);
+            padding: 8px;
+            border: 1px solid var(--rule);
+            border-radius: 18px;
+            background: var(--surface);
+            color: var(--ink);
+            box-shadow: 0 20px 60px var(--shadow);
+            font: 15px/1.4 var(--ui);
+        }
+        .sketcher::backdrop { background: rgba(10, 15, 22, .28); }
+        .sketch-bar { display: flex; align-items: center; gap: 4px; padding-bottom: 8px; }
+        .sketch-gap { flex: 1; }
+        .sketch-bar button {
+            padding: 7px 12px;
+            border: 0;
+            border-radius: 10px;
+            background: none;
+            color: var(--faded-ink);
+            font: 600 14px/1 var(--ui);
+            cursor: pointer;
+        }
+        .sketch-bar button:disabled { opacity: .35; cursor: default; }
+        .sketch-bar button[aria-pressed="true"] { background: color-mix(in srgb, var(--rule) 60%, transparent); color: var(--ink); }
+        .sketch-bar button.primary { background: var(--ink); color: var(--paper); }
+        @media (hover: hover) { .sketch-bar button:not(:disabled):not(.primary):hover { color: var(--ink); } }
+        .sketch-scroll { overflow: auto; max-height: calc(100vh - 110px); border-radius: 10px; }
+        .sketch-surface {
+            /* the squared paper: rules, and the lines down it */
+            background:
+                linear-gradient(to bottom, transparent calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px)) 0 1px / 100% var(--line),
+                linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / var(--line) 100%,
+                var(--paper);
+            color: var(--ink);
+            touch-action: none;
+            cursor: crosshair;
+        }
+        .sketch-surface svg { display: block; touch-action: none; }
+
         /* A diagram runs from edge to edge of the window if it needs to, past
            the column of writing, and shrinks only when even that is too
            narrow. It takes up whole lines (extras.mjs sets its height). */
@@ -790,7 +861,7 @@
                 color-scheme: light;
             }
             body { background: none; }
-            .bar, .corner, aside.note, .drafts { display: none !important; }
+            .bar, .corner, aside.note, .drafts, .sketcher { display: none !important; }
             /* a full sheet of rules, however little is written on it */
             .notebook { min-height: calc(100vh - var(--line)); }
             .sheet, .editing .sheet {
@@ -868,6 +939,7 @@
                 <button type="button" data-format="bullet_list" aria-label="Bullet list" title="Bullet list" aria-pressed="false">List</button>
                 <button type="button" data-format="ordered_list" aria-label="Numbered list" title="Numbered list" aria-pressed="false">1. List</button>
                 <button type="button" data-format="blockquote" aria-label="Quote" title="Quote" aria-pressed="false">Quote</button>
+                <button type="button" id="sketch-button" aria-label="Draw a sketch" title="Draw a sketch, or change the one the cursor is in">Sketch</button>
             </div>
         </header>
         <div id="sheet" class="sheet">
@@ -881,6 +953,17 @@
             <button id="note-action" class="note-action" type="button" hidden></button>
         </aside>
     </main>
+    <dialog id="sketcher" class="sketcher" aria-label="Draw a sketch">
+        <div class="sketch-bar">
+            <button id="sketch-tidy" type="button" aria-pressed="true" title="Straighten lines, and turn boxes and circles drawn by hand into shapes">Tidy</button>
+            <button id="sketch-undo" type="button">Undo</button>
+            <button id="sketch-clear" type="button">Clear</button>
+            <span class="sketch-gap"></span>
+            <button id="sketch-cancel" type="button">Cancel</button>
+            <button id="sketch-done" type="button" class="primary">Done</button>
+        </div>
+        <div class="sketch-scroll"><div id="sketch-surface" class="sketch-surface"></div></div>
+    </dialog>
     <dialog id="drafts" class="drafts" aria-labelledby="drafts-title">
         <header>
             <h2 id="drafts-title">Kept in this browser</h2>

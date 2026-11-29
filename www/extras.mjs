@@ -3,6 +3,8 @@
 // language. Each comes from a library that is only fetched by pages that use
 // it.
 
+import { draw as drawItems, extent, linesOf, parse as parseSketch } from "./sketch.mjs";
+
 const LINE = 30; // height of a ruled line, as in index.html
 
 // ----------------------------------------------------------------- code
@@ -355,11 +357,12 @@ function squareMath(root) {
  */
 export function snap(root) {
   fitTables(root);
+  for (const figure of root.querySelectorAll(".sketch.drawn")) fitSketch(figure);
   markTurns(root);
   squareMath(root);
   for (const block of root.children) {
     // (a diagram sets its own height, as does math on the squares, and code is whole lines by its styling)
-    if (block.classList.contains("diagram") || block.classList.contains("squared") || block.tagName === "PRE") continue;
+    if (block.classList.contains("diagram") || block.classList.contains("sketch") || block.classList.contains("squared") || block.tagName === "PRE") continue;
     block.style.paddingTop = block.style.paddingBottom = "";
     const over = block.getBoundingClientRect().height % LINE;
     if (over < 0.5 || LINE - over < 0.5) continue;
@@ -400,6 +403,54 @@ function followWithinPage(event) {
   event.preventDefault();
   const target = document.getElementById(decodeURIComponent(link.getAttribute("href").slice(1)));
   if (target && event.currentTarget.contains(target)) target.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+// -------------------------------------------------------------- sketches
+
+let rough; // rough.js, once a page has needed it
+let roughLoading;
+
+/**
+ * Draws the sketch in `figure` from its source, which may still be arriving
+ * (the page is being read out): it is then drawn as far as it has come.
+ */
+export function drawSketch(figure) {
+  if (!rough) {
+    roughLoading ??= import("roughjs").then((module) => { rough = module.default; });
+    roughLoading.then(() => { if (figure.isConnected) drawSketch(figure); }, () => {});
+    return;
+  }
+  const items = parseSketch(figure.dataset.source, figure.classList.contains("unfinished"));
+  let picture = figure.querySelector("svg");
+  if (!picture) {
+    picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    figure.replaceChildren(picture);
+  }
+  const wide = Math.max(LINE, Math.ceil((extent(items).right + 5) / LINE) * LINE);
+  const tall = linesOf(items) * LINE;
+  picture.setAttribute("viewBox", `0 0 ${wide} ${tall}`);
+  picture.setAttribute("width", wide);
+  picture.setAttribute("height", tall);
+  drawItems(picture, items, rough);
+  figure.classList.add("drawn");
+  fitSketch(figure);
+}
+
+/** A sketch takes whole lines; one wider than the window is made smaller, on a ground of its own. */
+function fitSketch(figure) {
+  const picture = figure.querySelector("svg");
+  if (!picture || figure.getClientRects().length === 0) return;
+  const [wide, tall] = [picture.width.baseVal.value, picture.viewBox.baseVal.height];
+  figure.classList.remove("small");
+  figure.style.height = `${tall}px`;
+  const room = figure.clientWidth;
+  if (wide <= room + 1) return;
+  figure.classList.add("small");
+  figure.style.height = `${Math.ceil((tall * (figure.clientWidth / wide) + 4) / LINE) * LINE}px`;
+}
+
+function drawSketches(root) {
+  for (const figure of root.querySelectorAll(".sketch:not(.drawn)")) drawSketch(figure);
 }
 
 // ------------------------------------------------------------- diagrams
@@ -619,6 +670,7 @@ export function enhance(root) {
   }
   colourCode(root);
   typesetMath(root);
+  drawSketches(root);
   drawDiagrams(root);
   snap(root);
 }
