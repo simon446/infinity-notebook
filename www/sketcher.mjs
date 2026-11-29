@@ -51,6 +51,7 @@ function writeAt(point) {
   const line = document.createElement("input");
   line.className = "sketch-words";
   line.setAttribute("aria-label", "Words for the sketch");
+  for (const [attribute, value] of [["autocomplete", "off"], ["autocorrect", "off"], ["data-1p-ignore", ""], ["data-lpignore", "true"]]) line.setAttribute(attribute, value);
   line.style.left = `${x * UNIT}px`;
   line.style.top = `${y * UNIT}px`;
   surface.append(line);

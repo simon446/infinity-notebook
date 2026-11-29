@@ -649,7 +649,7 @@
         .reading .control output { min-width: 3ch; color: var(--code-blue); }
         .reading .control input { margin: 0; font: inherit; color: var(--code-blue); }
         /* a number or some words: written on a line, as on a form */
-        .reading .control input:is([type="number"], [type="text"]) {
+        .reading .control input:is([type="number"], [type="search"]) {
             width: min(12em, 60%);
             height: calc(var(--line) - 4px);
             padding: 0 2px;
@@ -659,7 +659,10 @@
             outline: 0;
             background: none;
         }
-        .reading .control input:is([type="number"], [type="text"]):focus { border-bottom-color: var(--ink); }
+        .reading .control input:is([type="number"], [type="search"]):focus { border-bottom-color: var(--ink); }
+        /* (words are in a field of the "search" kind, which browsers do not offer to fill in; it is dressed as any other) */
+        .reading .control input[type="search"] { -webkit-appearance: none; appearance: none; }
+        .reading .control input[type="search"]::-webkit-search-cancel-button, .reading .control input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; display: none; }
         /* a slider: a line drawn across, and a bead on it */
         .reading .control input[type="range"] {
             -webkit-appearance: none;
@@ -1065,6 +1068,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-I46JMH7E.js"></script>
+    <script type="module" src="./index-JUS7GLMI.js"></script>
 </body>
 </html>

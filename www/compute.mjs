@@ -123,13 +123,22 @@ const CONTROL = /^\s*([A-Za-z_]\w*)\s*=\s*(?:slider|number|text|checkbox)\s*\(/g
 
 /** The row of a control: its name, the control, and for a slider where it is. */
 function controlRow(spec, name, onChange) {
-  const row = document.createElement("label");
+  // (Not a <label>, and no name on the field: a browser that sees a field
+  // called "name" or "price" offers to fill in the reader's own, which is
+  // not what a page's variables are. Saying so with autocomplete alone is
+  // not enough for every browser.)
+  const row = document.createElement("div");
   row.className = `control ${spec.kind}`;
   const label = document.createElement("span");
   label.className = "control-name";
   label.textContent = name;
+  label.setAttribute("aria-hidden", "true");
   const input = document.createElement("input");
-  input.type = { slider: "range", number: "number", text: "text", checkbox: "checkbox" }[spec.kind];
+  input.type = { slider: "range", number: "number", text: "search", checkbox: "checkbox" }[spec.kind];
+  input.setAttribute("aria-label", `Value of the variable ${name}`);
+  for (const [attribute, value] of [["autocomplete", "off"], ["autocorrect", "off"], ["autocapitalize", "off"], ["spellcheck", "false"], ["data-1p-ignore", ""], ["data-lpignore", "true"], ["data-form-type", "other"]]) {
+    input.setAttribute(attribute, value);
+  }
   if (spec.kind === "number") input.step = "any";
   row.append(label, input);
   let shown;
