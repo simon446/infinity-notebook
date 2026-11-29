@@ -1183,7 +1183,7 @@ if (!OLD) {
             if (busy || drawn === `${width} ${markdown}`) return;
             busy = true;
             try {
-                view.draw(holder, markdown, width, await view.prepare(markdown));
+                await view.draw(holder, markdown, width);
             } catch (error) {
                 console.error(error);
             } finally {

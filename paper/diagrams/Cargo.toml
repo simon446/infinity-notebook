@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 wasm-bindgen = "=0.2.100"
 # (the paper itself: its fonts, and what it knows of emoji)
 infinity-paper = { path = ".." }
+# (what a diagram is handed over as)
+infinity-paper-marks = { path = "../marks" }
 # Mermaid, in Rust (merman: its parser, its layouts, ELK among them, and its
 # hand-drawn look, each a port of what Mermaid itself uses).
 merman = { version = "=0.11.0", default-features = false, features = ["svg", "layout-elk", "layout-cytoscape", "all-diagrams"] }
@@ -25,10 +27,15 @@ rustybuzz = "=0.20.1"
 # (the examples make whole pages: they need the page's formulas set as well)
 infinity-paper-math = { path = "../math" }
 
+# (the browser's bundle is made as small as it can be, which takes long:
+# tools/build-modules.sh builds it; examples and tests are built quickly)
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+[profile.dev]
+opt-level = 1
 
 # (merman's drawing, kept in vendor/ with the notebook's changes: see its README)
 [patch.crates-io]

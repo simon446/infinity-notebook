@@ -1,219 +1,157 @@
 //! The paper of the Infinity Notebook: a page's Markdown laid out on ruled
-//! sheets and written as a PDF, the same bytes wherever and whenever.
+//! sheets, drawn on a screen and written as a PDF, the same bytes wherever
+//! and whenever.
+//!
+//! The paper does the layout and the PDF. Three things on a page are made
+//! elsewhere and handed to it:
+//!
+//!   - its formulas are set by paper/math, and
+//!   - its diagrams drawn by paper/diagrams: modules of their own, large,
+//!     built by themselves, fetched only by a page that needs them. What
+//!     they make crosses as marks (paper/marks), written out as bytes;
+//!   - its program (Python that runs) is run by the page's script, where it
+//!     can reach nothing; what it answers crosses as JSON (program.rs).
+//!
+//! A `Page` is a page being read: it says what it needs made, takes what is
+//! handed back, and can then be laid out for a screen or written as a PDF.
 
 pub mod diagram;
 pub mod doc;
-pub mod emoji;
 pub mod draw;
+pub mod emoji;
 pub mod font;
 pub mod layout;
 pub mod pdf;
+pub mod program;
 pub mod rough;
+pub mod screen;
 pub mod sketch;
 
+pub use infinity_paper_marks as marks;
+
+use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
-/// What separates one diagram from the next where several are handed over in one string.
-pub const BETWEEN: char = '\u{1}';
-
-fn drawings(written: &str) -> Vec<String> {
-    if written.is_empty() { Vec::new() } else { written.split(BETWEEN).map(str::to_string).collect() }
+#[wasm_bindgen]
+pub struct Page {
+    markdown: String,
+    page: doc::Page,
+    fonts: font::Fonts,
+    handed: layout::Handed,
+    pictures: BTreeMap<String, Vec<u8>>,
 }
 
-/// The page's diagrams, as the Mermaid they are written in, with `BETWEEN`
-/// between them. They are drawn by the notebook's diagrams (paper/diagrams,
-/// a module of its own), and what that writes for each is handed back, in
-/// the same order and with the same sign between, as `drawings` below.
-#[wasm_bindgen]
-pub fn diagrams(markdown: &str) -> String {
-    let page = doc::read(markdown);
-    doc::diagrams(&page).join(&BETWEEN.to_string())
-}
-
-/// The page's formulas, each once, with `BETWEEN` between them: a letter
-/// (d: on lines of its own, i: in a line) and then the formula as written.
-/// They are set by the notebook's math (paper/math, a module of its own),
-/// and what that writes for each is handed back, in the same order and
-/// with the same sign between, as `maths` below.
-#[wasm_bindgen]
-pub fn formulas(markdown: &str) -> String {
-    doc::formulas(markdown).join(&BETWEEN.to_string())
-}
-
-/// What separates the two halves of a program, or of its answer, where they are handed over in one string.
-pub const HALVES: char = '\u{3}';
-
-/// The page's program: the code of its blocks, `BETWEEN` between them,
-/// then `HALVES`, then the values in its writing (what each is written as)
-/// with `BETWEEN` between them. Empty if the page has no program. It is run
-/// by the page (compute.mjs, in MicroPython), and what it answers is handed
-/// back as `answer` below: for each block what `layout::Layout::program`
-/// reads, `BETWEEN` between them, then `HALVES`, then each value as it
-/// came out (one that could not be worked out starts with \u{2}).
-#[wasm_bindgen]
-pub fn program(markdown: &str) -> String {
-    if !doc::computing(markdown) {
-        return String::new();
+/// As the page is to anyone who has it in Rust.
+impl Page {
+    pub fn read(markdown: &str) -> Page {
+        let page = doc::read(markdown);
+        let handed = layout::Handed { drawings: vec![None; doc::diagrams(&page).len()], ..Default::default() };
+        Page { markdown: markdown.to_string(), page, fonts: font::Fonts::new(), handed, pictures: BTreeMap::new() }
     }
-    let page = doc::read(markdown);
-    let between = BETWEEN.to_string();
-    format!("{}{HALVES}{}", doc::cells(&page).join(&between), doc::values(markdown).1.join(&between))
-}
 
-fn handed(markdown: &str, drawings: &str, maths: &str, answer: &str) -> layout::Handed {
-    let (cells, values) = answer.split_once(HALVES).unwrap_or((answer, ""));
-    let list = |written: &str| if written.is_empty() { Vec::new() } else { written.split(BETWEEN).map(str::to_string).collect::<Vec<_>>() };
-    layout::Handed { drawings: self::drawings(drawings), formulas: self::maths(markdown, maths), cells: list(cells), values: list(values) }
-}
-
-fn maths(markdown: &str, written: &str) -> std::collections::BTreeMap<String, String> {
-    if written.is_empty() {
-        return std::collections::BTreeMap::new();
-    }
-    doc::formulas(markdown).into_iter().zip(written.split(BETWEEN).map(str::to_string)).collect()
-}
-
-/// The page as a PDF, without its emoji, diagrams and formulas (see `pdf_with`).
-#[wasm_bindgen]
-pub fn pdf(markdown: &str, title: &str) -> Vec<u8> {
-    pdf_of(markdown, title, &layout::Handed::default(), &std::collections::BTreeMap::new())
-}
-
-/// The names of the pictures (emoji) a page has, with commas between: the
-/// files www/emoji/<name>.png, which `pdf_with` is to be given.
-#[wasm_bindgen]
-pub fn pictures(markdown: &str, drawings: &str, maths: &str, answer: &str) -> String {
-    let fonts = font::Fonts::new();
-    let page = doc::read(markdown);
-    let rows = layout::lay(&page, &fonts, draw::Theme::PAPER, pdf::COLUMN, &handed(markdown, drawings, maths, answer));
-    let mut names = std::collections::BTreeSet::new();
-    for row in &rows {
-        for item in &row.items {
-            if let draw::Item::Picture { name, .. } = item {
-                names.insert(name.clone());
-            }
+    /// The diagram at `index` (of `diagrams`), drawn.
+    pub fn take_diagram(&mut self, index: usize, bytes: &[u8]) -> Result<(), marks::Refused> {
+        let drawing = marks::decode(bytes)?;
+        if let Some(place) = self.handed.drawings.get_mut(index) {
+            *place = Some(drawing);
         }
+        Ok(())
     }
-    names.into_iter().collect::<Vec<_>>().join(",")
-}
 
-/// The page as a PDF, with its diagrams (`drawings`), its formulas (`maths`) and its pictures:
-/// their `names` (with commas between), and their files one after another
-/// in `data`, each as long as `lengths` says.
-#[wasm_bindgen]
-pub fn pdf_with(markdown: &str, title: &str, drawings: &str, maths: &str, answer: &str, names: &str, lengths: &[u32], data: &[u8]) -> Vec<u8> {
-    let mut pictures = std::collections::BTreeMap::new();
-    let mut from = 0;
-    for (name, length) in names.split(',').zip(lengths) {
-        let to = (from + *length as usize).min(data.len());
-        pictures.insert(name.to_string(), data[from..to].to_vec());
-        from = to;
+    /// The formula `key` (one of `formulas`), set.
+    pub fn take_formula(&mut self, key: &str, bytes: &[u8]) -> Result<(), marks::Refused> {
+        self.handed.formulas.insert(key.to_string(), marks::decode(bytes)?);
+        Ok(())
     }
-    pdf_of(markdown, title, &handed(markdown, drawings, maths, answer), &pictures)
+
+    /// What the page's program answered, as JSON (program.rs).
+    pub fn take_answer(&mut self, json: &str) -> Result<(), serde_json::Error> {
+        self.handed.answer = serde_json::from_str(json)?;
+        Ok(())
+    }
+
+    pub fn rows(&self, width: f64) -> Vec<layout::Row> {
+        layout::lay(&self.page, &self.fonts, width, &self.handed)
+    }
 }
 
-pub fn pdf_of(markdown: &str, title: &str, handed: &layout::Handed, pictures: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
-    let fonts = font::Fonts::new();
-    let page = doc::read(markdown);
-    let theme = draw::Theme::PAPER;
-    let rows = layout::lay(&page, &fonts, theme, pdf::COLUMN, handed);
-    pdf::write(&rows, &fonts, theme, title, pictures)
-}
-
-/// The page laid out for a screen `width` wide: its rows, and the marks on
-/// each, as JSON (www/paperview.mjs draws them). Colours are named by what
-/// they are for (0 ink, 1 faded, 2 rule, 3 accent): the screen has its own.
+/// As the page is to the page's script.
 #[wasm_bindgen]
-pub fn lay(markdown: &str, width: f64, drawings: &str, maths: &str, answer: &str) -> String {
-    use draw::{Color, Item};
-    use std::fmt::Write as _;
-    let fonts = font::Fonts::new();
-    let page = doc::read(markdown);
-    // (the page's own colours stand as these, which nothing else is: see `shade`)
-    let theme = draw::Theme { ink: Color(1, 0, 254), faded: Color(2, 0, 254), rule: Color(3, 0, 254), accent: Color(4, 0, 254), paper: Color(5, 0, 254) };
-    let shade = |color: &Color| if color.1 == 0 && color.2 == 254 && (1..=5).contains(&color.0) { format!("{}", color.0 - 1) } else { format!("\"#{:02x}{:02x}{:02x}\"", color.0, color.1, color.2) };
-    let rows = layout::lay(&page, &fonts, theme, width, &handed(markdown, drawings, maths, answer));
-    let n = |value: f64| -> String {
-        let hundredths = (value * 100.0).round() / 100.0;
-        format!("{hundredths}")
-    };
-    let quoted = |text: &str| -> String {
-        let mut out = String::from("\"");
-        for character in text.chars() {
-            match character {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                character if (character as u32) < 0x20 => write!(out, "\\u{:04x}", character as u32).unwrap(),
-                character => out.push(character),
-            }
+impl Page {
+    #[wasm_bindgen(constructor)]
+    pub fn new(markdown: &str) -> Page {
+        Page::read(markdown)
+    }
+
+    /// The page's diagrams, as the Mermaid they are written in, in order.
+    /// Each is drawn by paper/diagrams and handed back with `give_diagram`.
+    pub fn diagrams(&self) -> Vec<String> {
+        doc::diagrams(&self.page).into_iter().map(str::to_string).collect()
+    }
+
+    /// The page's formulas, each once: a letter (d: on lines of its own,
+    /// i: in a line) and then the formula as written. Each is set by
+    /// paper/math and handed back with `give_formula`.
+    pub fn formulas(&self) -> Vec<String> {
+        doc::formulas(&self.markdown)
+    }
+
+    /// The page's program, as JSON ({cells, exprs}: the code of its blocks,
+    /// and the values in its writing), or nothing if it has none. It is run
+    /// by the page's script, and what it answers handed back with `give_answer`.
+    pub fn program(&self) -> String {
+        if !self.page.computing {
+            return String::new();
         }
-        out.push('"');
-        out
-    };
-    let mut out = String::from("[");
-    for (index, row) in rows.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        write!(out, "[{},[", row.lines).unwrap();
-        for (index, item) in row.items.iter().enumerate() {
-            if index > 0 {
-                out.push(',');
-            }
-            match item {
-                Item::Glyphs { x, y, font, size, color, bold, slant, pitch, glyphs, text, .. } => {
-                    write!(out, "[\"g\",{},{},{},{},{},{},{},{},[", n(*x), n(*y), font.index(), n(*size), shade(color), *bold as u8, *slant as u8, quoted(text)).unwrap();
-                    let mut at = 0.0;
-                    for (index, glyph) in glyphs.iter().enumerate() {
-                        if index > 0 {
-                            out.push(',');
-                        }
-                        out.push_str(&n(at));
-                        at += pitch.unwrap_or_else(|| fonts.advance(*font, *glyph) * size);
-                    }
-                    out.push_str("]]");
+        let program = program::Program { cells: doc::cells(&self.page).into_iter().map(str::to_string).collect(), exprs: doc::values(&self.markdown).1 };
+        serde_json::to_string(&program).expect("a program can always be written out")
+    }
+
+    pub fn give_diagram(&mut self, index: usize, bytes: &[u8]) -> Result<(), JsError> {
+        self.take_diagram(index, bytes).map_err(|refused| JsError::new(&refused.to_string()))
+    }
+
+    pub fn give_formula(&mut self, key: &str, bytes: &[u8]) -> Result<(), JsError> {
+        self.take_formula(key, bytes).map_err(|refused| JsError::new(&refused.to_string()))
+    }
+
+    pub fn give_answer(&mut self, json: &str) -> Result<(), JsError> {
+        self.take_answer(json).map_err(|wrong| JsError::new(&format!("what the page's program answered cannot be read: {wrong}")))
+    }
+
+    /// The names of the pictures (emoji) the page has: the files
+    /// www/emoji/<name>.png, which a PDF needs handed over (`give_picture`).
+    pub fn pictures(&self) -> Vec<String> {
+        let mut names = std::collections::BTreeSet::new();
+        for row in self.rows(pdf::COLUMN) {
+            for item in row.items {
+                if let draw::Item::Picture { name, .. } = item {
+                    names.insert(name);
                 }
-                Item::Stroke { steps, width, color, dashed } => {
-                    let mut path = String::new();
-                    for step in steps {
-                        match step {
-                            draw::Step::Move(x, y) => write!(path, "M{} {}", n(*x), n(*y)).unwrap(),
-                            draw::Step::Line(x, y) => write!(path, "L{} {}", n(*x), n(*y)).unwrap(),
-                            draw::Step::Curve(x1, y1, x2, y2, x, y) => write!(path, "C{} {} {} {} {} {}", n(*x1), n(*y1), n(*x2), n(*y2), n(*x), n(*y)).unwrap(),
-                            draw::Step::Close => path.push('Z'),
-                        }
-                    }
-                    write!(out, "[\"s\",{},{},{},{}]", quoted(&path), n(*width), shade(color), *dashed as u8).unwrap();
-                }
-                Item::Shape { steps, clip, color } => {
-                    let mut path = String::new();
-                    for step in steps {
-                        match step {
-                            draw::Step::Move(x, y) => write!(path, "M{} {}", n(*x), n(*y)).unwrap(),
-                            draw::Step::Line(x, y) => write!(path, "L{} {}", n(*x), n(*y)).unwrap(),
-                            draw::Step::Curve(x1, y1, x2, y2, x, y) => write!(path, "C{} {} {} {} {} {}", n(*x1), n(*y1), n(*x2), n(*y2), n(*x), n(*y)).unwrap(),
-                            draw::Step::Close => path.push('Z'),
-                        }
-                    }
-                    let clip = clip.map_or("null".to_string(), |(x, y, width, height)| format!("[{},{},{},{}]", n(x), n(y), n(width), n(height)));
-                    write!(out, "[\"p\",{},{},{}]", quoted(&path), clip, shade(color)).unwrap();
-                }
-                Item::Line { x1, y1, x2, y2, width, color } => write!(out, "[\"l\",{},{},{},{},{},{}]", n(*x1), n(*y1), n(*x2), n(*y2), n(*width), shade(color)).unwrap(),
-                Item::Fill { x, y, width, height, color } => write!(out, "[\"f\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), shade(color)).unwrap(),
-                Item::Control { x, y, width, height, index, spec } => write!(out, "[\"c\",{},{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), index, quoted(spec)).unwrap(),
-                Item::Picture { x, y, width, height, name } => write!(out, "[\"i\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(name)).unwrap(),
-                Item::Link { x, y, width, height, to } => write!(out, "[\"a\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(to)).unwrap(),
             }
         }
-        out.push_str("]]");
+        names.into_iter().collect()
     }
-    out.push(']');
-    out
+
+    /// A picture, as the PNG file it is.
+    pub fn give_picture(&mut self, name: &str, file: &[u8]) {
+        self.pictures.insert(name.to_string(), file.to_vec());
+    }
+
+    /// The page laid out for a screen `width` wide, as JSON (screen.rs).
+    pub fn lay(&self, width: f64) -> String {
+        screen::write(&self.rows(width), &self.fonts)
+    }
+
+    /// The page as a PDF.
+    pub fn pdf(&self, title: &str) -> Vec<u8> {
+        pdf::write(&self.rows(pdf::COLUMN), &self.fonts, draw::Theme::PAPER, title, &self.pictures)
+    }
 }
 
 /// The fonts a page may be written in, in the order its marks number them:
 /// each is the file www/type/<name>.ttf.
 #[wasm_bindgen]
-pub fn fonts() -> String {
-    font::Font::all().iter().map(|font| font.name()).collect::<Vec<_>>().join(",")
+pub fn fonts() -> Vec<String> {
+    font::Font::all().iter().map(|font| font.name()).collect()
 }

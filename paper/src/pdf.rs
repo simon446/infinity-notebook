@@ -77,8 +77,8 @@ fn fine(value: f64) -> String {
     format!("{thousandths}")
 }
 
-fn colour(color: Color) -> String {
-    format!("{} {} {}", number(color.0 as f64 / 255.0), number(color.1 as f64 / 255.0), number(color.2 as f64 / 255.0))
+fn colour(ink: Color) -> String {
+    format!("{} {} {}", number(ink.0 as f64 / 255.0), number(ink.1 as f64 / 255.0), number(ink.2 as f64 / 255.0))
 }
 
 fn text(value: &str) -> String {
@@ -113,14 +113,14 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
             let (left, top) = (LEFT, TOP + LINE + *line as f64 * LINE);
             for item in &rows[*index].items {
                 match item.clone().moved(left, top) {
-                    Item::Line { x1, y1, x2, y2, width, color } => {
-                        writeln!(out, "{} RG {} w {} {} m {} {} l S", colour(color), number(width), number(x1), number(y1), number(x2), number(y2)).unwrap();
+                    Item::Line { x1, y1, x2, y2, width, ink } => {
+                        writeln!(out, "{} RG {} w {} {} m {} {} l S", colour(theme.colour(ink)), number(width), number(x1), number(y1), number(x2), number(y2)).unwrap();
                     }
-                    Item::Fill { x, y, width, height, color } => {
-                        writeln!(out, "{} rg {} {} {} {} re f", colour(color), number(x), number(y), number(width), number(height)).unwrap();
+                    Item::Fill { x, y, width, height, ink } => {
+                        writeln!(out, "{} rg {} {} {} {} re f", colour(theme.colour(ink)), number(x), number(y), number(width), number(height)).unwrap();
                     }
-                    Item::Stroke { steps, width, color, dashed } => {
-                        write!(out, "q {} RG {} w 1 J 1 j{}", colour(color), number(width), if dashed { " [3 4] 0 d" } else { "" }).unwrap();
+                    Item::Stroke { steps, width, ink, dashed } => {
+                        write!(out, "q {} RG {} w 1 J 1 j{}", colour(theme.colour(ink)), number(width), if dashed { " [3 4] 0 d" } else { "" }).unwrap();
                         for step in steps {
                             match step {
                                 Step::Move(x, y) => write!(out, " {} {} m", fine(x), fine(y)).unwrap(),
@@ -131,12 +131,12 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
                         }
                         out.push_str(" S Q\n");
                     }
-                    Item::Shape { steps, clip, color } => {
+                    Item::Shape { steps, clip, ink } => {
                         out.push_str("q ");
                         if let Some((x, y, width, height)) = clip {
                             write!(out, "{} {} {} {} re W n ", number(x), number(y), number(width), number(height)).unwrap();
                         }
-                        write!(out, "{} rg", colour(color)).unwrap();
+                        write!(out, "{} rg", colour(theme.colour(ink))).unwrap();
                         for step in steps {
                             match step {
                                 Step::Move(x, y) => write!(out, " {} {} m", fine(x), fine(y)).unwrap(),
@@ -157,14 +157,14 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
                             writeln!(out, "q {} 0 0 {} {} {} cm /P{} Do Q", fine(width), fine(-height), fine(x), fine(y + height), number_of).unwrap();
                         }
                     }
-                    Item::Glyphs { x, y, font, size, color, bold, slant, pitch, glyphs, text, .. } => {
+                    Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, .. } => {
                         let entry = used.entry(font).or_insert_with(|| Used { glyphs: BTreeMap::new() });
                         for (glyph, character) in glyphs.iter().zip(text.chars()) {
                             entry.glyphs.entry(*glyph).or_insert(character);
                         }
-                        write!(out, "BT /F{} {} Tf {} rg ", font.index(), number(size), colour(color)).unwrap();
+                        write!(out, "BT /F{} {} Tf {} rg ", font.index(), number(size), colour(theme.colour(ink))).unwrap();
                         if bold {
-                            write!(out, "2 Tr {} RG {} w ", colour(color), number(size * 0.035)).unwrap();
+                            write!(out, "2 Tr {} RG {} w ", colour(theme.colour(ink)), number(size * 0.035)).unwrap();
                         }
                         if let Some(pitch) = pitch {
                             // (each glyph a cell on: what its own width lacks is added after it)

@@ -1,9 +1,8 @@
 #![recursion_limit = "512"]
 //! The notebook's diagrams: Mermaid's, read, laid out and drawn by merman,
 //! which is Mermaid in Rust (the same layouts, ELK among them, and the same
-//! hand-drawn look), and written out as marks, a line each, for the paper
-//! to put on a page (paper/src/diagram.rs says how they are written). A
-//! module of its own: it is large, a page without a diagram never loads
+//! hand-drawn look), and handed over as marks (paper/marks) for the paper
+//! to put on a page. A module of its own: it is large, a page without a diagram never loads
 //! it, and the paper can change without this being built again.
 //!
 //! merman is told how wide writing is by the page's fonts, and how tall as
@@ -14,7 +13,7 @@ use infinity_paper::emoji;
 use infinity_paper::font::{Font, Fonts};
 use merman::svg::{DeterministicTextMeasurer, MeasurementProfileId, TextMeasurementPolicy, TextMeasurementProfile, TextMeasurementProfileIdentity, TextMeasurer, TextMetrics, TextStyle, WrapMode};
 use merman::{MermaidEngine, OperationControl, RenderOutput, RenderRequest, Renderer, SourcePresentationConfig, SvgEnvironment, SvgRequest};
-use std::fmt::Write as _;
+use infinity_paper_marks::{encode, Drawing, Ink, Mark, Step};
 use std::sync::{Arc, OnceLock};
 use wasm_bindgen::prelude::*;
 
@@ -126,105 +125,115 @@ fn config() -> serde_json::Value {
     })
 }
 
-/// The diagram as merman draws it: an SVG.
-pub fn svg(source: &str) -> Option<String> {
+/// The diagram as merman draws it: an SVG. Or why it cannot be drawn.
+pub fn svg(source: &str) -> Result<String, String> {
     let measurer = DeterministicTextMeasurer::default().with_width_callback(|text, style| wide(text) * style.font_size.max(1.0));
     let measurer: Arc<dyn TextMeasurer + Send + Sync> = Arc::new(Hand { inner: measurer });
-    let identity = TextMeasurementProfileIdentity::new(MeasurementProfileId::new("notebook.hand").ok()?, "1:Handlee-Regular".to_string()).ok()?;
+    let identity = MeasurementProfileId::new("notebook.hand").and_then(|id| TextMeasurementProfileIdentity::new(id, "1:Handlee-Regular".to_string())).map_err(|problem| format!("{problem}"))?;
     let policy = TextMeasurementPolicy::uniform(TextMeasurementProfile::new(identity, measurer));
     let renderer = Renderer::new().with_presentation_engine(MermaidEngine::new().with_site_config(SourcePresentationConfig::from_value(config())));
     let request = SvgRequest { environment: SvgEnvironment::deterministic().with_text_measurement_policy(policy), ..Default::default() };
-    match renderer.render(RenderRequest::svg(source, OperationControl::new(), request)).ok()? {
-        RenderOutput::Svg(Some(svg)) => Some(svg.svg().to_string()),
-        _ => None,
+    match renderer.render(RenderRequest::svg(source, OperationControl::new(), request)) {
+        Ok(RenderOutput::Svg(Some(svg))) => Ok(svg.svg().to_string()),
+        Ok(_) => Err("this is not a diagram Mermaid knows".to_string()),
+        Err(problem) => Err(format!("{problem}")),
     }
 }
 
-/// The diagram `source` (Mermaid) as marks; nothing if it cannot be drawn.
-#[wasm_bindgen]
-pub fn diagram(source: &str) -> String {
-    let Some(svg) = svg(source) else { return String::new() };
+/// The diagram `source` (Mermaid): its marks, from its top left. Or why it cannot be drawn.
+pub fn draw(source: &str) -> Result<Drawing, String> {
+    let svg = svg(source)?;
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(Font::Hand.data().to_vec());
     options.font_family = "Handlee".to_string();
-    let Ok(tree) = usvg::Tree::from_str(&svg, &options) else { return String::new() };
-    let mut out = format!("D\t{}\t{}\n", number(tree.size().width() as f64), number(tree.size().height() as f64));
-    group(tree.root(), &mut out);
-    out
+    let tree = usvg::Tree::from_str(&svg, &options).map_err(|problem| format!("what was drawn cannot be read: {problem}"))?;
+    let mut marks = Vec::new();
+    group(tree.root(), &mut marks);
+    Ok(Drawing { width: tree.size().width() as f64, height: tree.size().height() as f64, depth: 0.0, marks })
 }
 
-fn number(value: f64) -> String {
-    // (hundredths of a pixel: finer than can be seen, and the same digits everywhere)
+/// The same, for the page's script: the marks as bytes (for the paper's
+/// `give_diagram`), or an error that says why the diagram cannot be drawn.
+#[wasm_bindgen]
+pub fn diagram(source: &str) -> Result<Vec<u8>, JsError> {
+    draw(source).map(|drawing| encode(&drawing)).map_err(|problem| JsError::new(&problem))
+}
+
+/// (hundredths of a pixel: finer than can be seen, and marks that are smaller written out)
+fn n(value: f64) -> f64 {
     let rounded = (value * 100.0).round() / 100.0;
-    format!("{}", if rounded == 0.0 { 0.0 } else { rounded })
+    if rounded == 0.0 { 0.0 } else { rounded }
 }
 
 /// The page's colour that a colour of the drawing stands for, or the colour itself.
-fn colour(color: usvg::Color) -> String {
+fn colour(color: usvg::Color) -> Ink {
     match (color.red, color.green, color.blue) {
-        (1, 2, 3) => "ink".to_string(),
-        (4, 5, 6) => "faded".to_string(),
-        (7, 8, 9) => "rule".to_string(),
-        (10, 11, 12) => "accent".to_string(),
-        (250, 251, 252) => "paper".to_string(),
-        (red, green, blue) => format!("#{red:02x}{green:02x}{blue:02x}"),
+        (1, 2, 3) => Ink::Ink,
+        (4, 5, 6) => Ink::Faded,
+        (7, 8, 9) => Ink::Rule,
+        (10, 11, 12) => Ink::Accent,
+        (250, 251, 252) => Ink::Paper,
+        (red, green, blue) => Ink::Rgb(red, green, blue),
     }
 }
 
-fn paint(paint: &usvg::Paint) -> Option<String> {
+fn paint(paint: &usvg::Paint) -> Option<Ink> {
     match paint {
         usvg::Paint::Color(color) => Some(colour(*color)),
         _ => None,
     }
 }
 
-fn group(group: &usvg::Group, out: &mut String) {
+fn group(group: &usvg::Group, marks: &mut Vec<Mark>) {
     for node in group.children() {
         match node {
-            usvg::Node::Group(inner) => self::group(inner, out),
+            usvg::Node::Group(inner) => self::group(inner, marks),
             usvg::Node::Path(path) if path.is_visible() => {
                 let to = path.abs_transform();
-                let at = |x: f32, y: f32| format!("{} {}", number((to.sx * x + to.kx * y + to.tx) as f64), number((to.ky * x + to.sy * y + to.ty) as f64));
-                let mut steps: Vec<String> = Vec::new();
+                let at = |x: f32, y: f32| (n((to.sx * x + to.kx * y + to.tx) as f64), n((to.ky * x + to.sy * y + to.ty) as f64));
+                let mut steps: Vec<Step> = Vec::new();
                 let mut last = (0.0f32, 0.0f32);
                 for segment in path.data().segments() {
                     use usvg::tiny_skia_path::PathSegment;
                     match segment {
                         PathSegment::MoveTo(point) => {
-                            steps.push(format!("M {}", at(point.x, point.y)));
+                            let (x, y) = at(point.x, point.y);
+                            steps.push(Step::Move(x, y));
                             last = (point.x, point.y);
                         }
                         PathSegment::LineTo(point) => {
-                            steps.push(format!("L {}", at(point.x, point.y)));
+                            let (x, y) = at(point.x, point.y);
+                            steps.push(Step::Line(x, y));
                             last = (point.x, point.y);
                         }
                         PathSegment::QuadTo(control, point) => {
                             // (a curve with one handle, as one with two)
                             let first = (last.0 + 2.0 / 3.0 * (control.x - last.0), last.1 + 2.0 / 3.0 * (control.y - last.1));
                             let second = (point.x + 2.0 / 3.0 * (control.x - point.x), point.y + 2.0 / 3.0 * (control.y - point.y));
-                            steps.push(format!("C {} {} {}", at(first.0, first.1), at(second.0, second.1), at(point.x, point.y)));
+                            let ((x1, y1), (x2, y2), (x, y)) = (at(first.0, first.1), at(second.0, second.1), at(point.x, point.y));
+                            steps.push(Step::Curve(x1, y1, x2, y2, x, y));
                             last = (point.x, point.y);
                         }
                         PathSegment::CubicTo(first, second, point) => {
-                            steps.push(format!("C {} {} {}", at(first.x, first.y), at(second.x, second.y), at(point.x, point.y)));
+                            let ((x1, y1), (x2, y2), (x, y)) = (at(first.x, first.y), at(second.x, second.y), at(point.x, point.y));
+                            steps.push(Step::Curve(x1, y1, x2, y2, x, y));
                             last = (point.x, point.y);
                         }
-                        PathSegment::Close => steps.push("Z".to_string()),
+                        PathSegment::Close => steps.push(Step::Close),
                     }
                 }
-                let steps = steps.join(" ");
                 let scale = ((to.sx * to.sy - to.kx * to.ky).abs() as f64).sqrt();
                 if let Some(fill) = path.fill() {
                     if fill.opacity().get() > 0.02 {
-                        if let Some(color) = paint(fill.paint()) {
-                            writeln!(out, "F\t{color}\t{steps}").unwrap();
+                        if let Some(ink) = paint(fill.paint()) {
+                            marks.push(Mark::Shape { steps: steps.clone(), clip: None, ink });
                         }
                     }
                 }
                 if let Some(stroke) = path.stroke() {
                     if stroke.opacity().get() > 0.02 {
-                        if let Some(color) = paint(stroke.paint()) {
-                            writeln!(out, "S\t{}\t{color}\t{}\t{steps}", number(stroke.width().get() as f64 * scale), stroke.dasharray().is_some() as u8).unwrap();
+                        if let Some(ink) = paint(stroke.paint()) {
+                            marks.push(Mark::Stroke { steps, width: n(stroke.width().get() as f64 * scale), ink, dashed: stroke.dasharray().is_some() });
                         }
                     }
                 }
@@ -236,7 +245,7 @@ fn group(group: &usvg::Group, out: &mut String) {
                 for chunk in text.chunks() {
                     let Some(span) = chunk.spans().first() else { continue };
                     let size = span.font_size().get() as f64;
-                    let color = span.fill().and_then(|fill| paint(fill.paint())).unwrap_or("ink".to_string());
+                    let ink = span.fill().and_then(|fill| paint(fill.paint())).unwrap_or(Ink::Ink);
                     let x = chunk.x().map_or(cursor, |x| x as f64) + text.dx().get(index).copied().unwrap_or(0.0) as f64;
                     let y = chunk.y().map_or(line, |y| y as f64) + text.dy().get(index).copied().unwrap_or(0.0) as f64;
                     let wide = wide(chunk.text()) * size;
@@ -246,7 +255,7 @@ fn group(group: &usvg::Group, out: &mut String) {
                         usvg::TextAnchor::End => x - wide,
                     };
                     let (left, foot) = ((to.sx as f64 * start + to.kx as f64 * y + to.tx as f64), (to.ky as f64 * start + to.sy as f64 * y + to.ty as f64));
-                    words(chunk.text(), left, foot, size * scale, &color, span.font().weight() >= 600, out);
+                    words(chunk.text(), left, foot, size * scale, ink, span.font().weight() >= 600, marks);
                     cursor = start + wide;
                     line = y;
                     index += chunk.text().chars().count();
@@ -257,14 +266,14 @@ fn group(group: &usvg::Group, out: &mut String) {
     }
 }
 
-/// A line of words, written out from (x, y): runs of one font, a new run
-/// after a glyph the font moves closer to the next (a run is written with
-/// each glyph's own width), and an emoji as its picture.
-fn words(text: &str, x: f64, y: f64, size: f64, color: &str, bold: bool, out: &mut String) {
-    let characters: Vec<char> = text.chars().filter(|character| *character != '\t' && *character != '\n').collect();
+/// A line of words, from (x, y): runs of one font, a new run after a glyph
+/// the font moves closer to the next (a run is written with each glyph's
+/// own width), and an emoji as its picture.
+fn words(text: &str, x: f64, y: f64, size: f64, ink: Ink, bold: bool, marks: &mut Vec<Mark>) {
+    let characters: Vec<char> = text.chars().collect();
     let mut at = x;
     let mut run = String::new();
-    let write = |run: &mut String, at: &mut f64, out: &mut String| {
+    let write = |run: &mut String, at: &mut f64, marks: &mut Vec<Mark>| {
         let signs = shaped(fonts(), run);
         let mut from = 0;
         while from < signs.len() {
@@ -278,8 +287,7 @@ fn words(text: &str, x: f64, y: f64, size: f64, color: &str, bold: bool, out: &m
                     break;
                 }
             }
-            let text: String = signs[from..to].iter().map(|sign| sign.0).collect();
-            writeln!(out, "G\t{}\t{}\t{}\t{}\t{color}\t{}\t{text}", number(*at), number(y), font.name(), number(size), bold as u8).unwrap();
+            marks.push(Mark::Writing { x: n(*at), y: n(y), font: font.name(), size: n(size), ink, bold, text: signs[from..to].iter().map(|sign| sign.0).collect() });
             *at += wide;
             from = to;
         }
@@ -288,8 +296,8 @@ fn words(text: &str, x: f64, y: f64, size: f64, color: &str, bold: bool, out: &m
     let mut index = 0;
     while index < characters.len() {
         if let Some((length, name)) = emoji::at(&characters, index) {
-            write(&mut run, &mut at, out);
-            writeln!(out, "P\t{}\t{}\t{}\t{}\t{name}", number(at), number(y - emoji::ABOVE * size), number(emoji::WIDE * size), number(emoji::TALL * size)).unwrap();
+            write(&mut run, &mut at, marks);
+            marks.push(Mark::Picture { x: n(at), y: n(y - emoji::ABOVE * size), width: n(emoji::WIDE * size), height: n(emoji::TALL * size), name });
             at += emoji::WIDE * size;
             index += length;
             continue;
@@ -297,14 +305,16 @@ fn words(text: &str, x: f64, y: f64, size: f64, color: &str, bold: bool, out: &m
         run.push(characters[index]);
         index += 1;
     }
-    write(&mut run, &mut at, out);
+    write(&mut run, &mut at, marks);
 }
 
 /// Writing in the hand, shaped as a browser shapes it: each character's
 /// font and glyph, and how far the pen moves after it for a size of 1 (two
 /// letters that belong closer together are: the font says which).
 pub fn shaped(fonts: &Fonts, text: &str) -> Vec<(char, Font, u16, f64)> {
-    let hand = rustybuzz::Face::from_slice(Font::Hand.data(), 0).expect("the hand");
+    // (the hand, read once)
+    static HAND: OnceLock<rustybuzz::Face<'static>> = OnceLock::new();
+    let hand = HAND.get_or_init(|| rustybuzz::Face::from_slice(Font::Hand.data(), 0).expect("the hand"));
     let mut out = Vec::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut Vec<(char, Font, u16, f64)>| {
@@ -315,7 +325,7 @@ pub fn shaped(fonts: &Fonts, text: &str) -> Vec<(char, Font, u16, f64)> {
         buffer.push_str(run);
         // (no joined letters: one glyph for each character, as the page has it everywhere)
         let features = [rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"liga"), 0, ..)];
-        let glyphs = rustybuzz::shape(&hand, &features, buffer);
+        let glyphs = rustybuzz::shape(hand, &features, buffer);
         let characters: Vec<char> = run.chars().collect();
         if glyphs.glyph_infos().len() == characters.len() {
             for ((info, place), character) in glyphs.glyph_infos().iter().zip(glyphs.glyph_positions()).zip(&characters) {
@@ -340,4 +350,31 @@ pub fn shaped(fonts: &Fonts, text: &str) -> Vec<(char, Font, u16, f64)> {
     }
     flush(&mut run, &mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FLOW: &str = "flowchart TD\n    A[Start] --> B{Is it?}\n    B -->|Yes| C([Done 🍕])\n";
+
+    #[test]
+    fn a_flowchart_is_drawn() {
+        let drawing = draw(FLOW).expect("a flowchart");
+        assert!(drawing.width > 0.0 && drawing.height > 0.0);
+        assert!(drawing.marks.iter().any(|mark| matches!(mark, Mark::Writing { text, .. } if text.contains("Start"))));
+        assert!(drawing.marks.iter().any(|mark| matches!(mark, Mark::Picture { name, .. } if name == "1f355")));
+        // (in the page's own inks, not in colours of its own)
+        assert!(drawing.marks.iter().any(|mark| matches!(mark, Mark::Stroke { ink: Ink::Ink, .. })));
+    }
+
+    #[test]
+    fn the_same_diagram_is_the_same_bytes() {
+        assert_eq!(encode(&draw(FLOW).unwrap()), encode(&draw(FLOW).unwrap()));
+    }
+
+    #[test]
+    fn what_cannot_be_drawn_says_why() {
+        assert!(draw("this is no diagram").is_err());
+    }
 }

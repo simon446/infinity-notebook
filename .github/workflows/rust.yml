@@ -28,9 +28,15 @@ jobs:
           ~/.cargo/registry
           ~/.cargo/git
           target
+          paper/target
         key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
     - name: Test
-      run: cargo test
+      run: |
+        cargo test
+        # The notebook's paper, and what its modules hand each other. (Its two
+        # large modules, math and diagrams, are kept built in www/modules and
+        # are neither built nor tested here: tools/build-modules.sh.)
+        cargo test --release --manifest-path paper/Cargo.toml --workspace
     - name: Build
       run: |
         rustup target add wasm32-unknown-unknown

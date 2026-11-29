@@ -8,7 +8,7 @@
 //! (after its start, a point is how far it is from the one before). Shapes
 //! are drawn as a hand draws them (rough.rs), each the same way every time.
 
-use crate::draw::{Color, Item, Step};
+use crate::draw::{Ink, Item, Step};
 use crate::font::{Fonts, WRITING};
 use crate::rough;
 
@@ -61,7 +61,7 @@ fn read(text: &str) -> Vec<Thing> {
 }
 
 /// A sketch's marks from its top left, and how far it reaches right and down.
-pub fn draw(text: &str, fonts: &Fonts, ink: Color) -> (Vec<Item>, f64, f64) {
+pub fn draw(text: &str, fonts: &Fonts, ink: Ink) -> (Vec<Item>, f64, f64) {
     const TEXT: f64 = 19.0;
     let mut items = Vec::new();
     let (mut right, mut bottom) = (0.0f64, 0.0f64);
@@ -71,7 +71,7 @@ pub fn draw(text: &str, fonts: &Fonts, ink: Color) -> (Vec<Item>, f64, f64) {
     };
     for (index, thing) in read(text).into_iter().enumerate() {
         let seed = index as u32 + 1;
-        let hand = |outline: &[Step]| Item::Stroke { steps: rough::drawn(outline, seed, 0.9), width: 1.3, color: ink, dashed: false };
+        let hand = |outline: &[Step]| Item::Stroke { steps: rough::drawn(outline, seed, 0.9), width: 1.3, ink, dashed: false };
         match thing {
             Thing::Shape('r', [x, y, wide, tall]) => {
                 let (x, y, wide, tall) = (x * UNIT, y * UNIT, wide * UNIT, tall * UNIT);
@@ -104,7 +104,7 @@ pub fn draw(text: &str, fonts: &Fonts, ink: Color) -> (Vec<Item>, f64, f64) {
                     outline.extend(points[1..].iter().map(|(x, y)| Step::Line(*x, *y)));
                     items.push(hand(&outline));
                 } else {
-                    items.push(Item::Stroke { steps: stroke(&points), width: 1.6, color: ink, dashed: false });
+                    items.push(Item::Stroke { steps: stroke(&points), width: 1.6, ink, dashed: false });
                 }
             }
             Thing::Words(x, y, words) => {
@@ -119,7 +119,7 @@ pub fn draw(text: &str, fonts: &Fonts, ink: Color) -> (Vec<Item>, f64, f64) {
                         to += 1;
                     }
                     let wide: f64 = picked[from..to].iter().map(|(_, glyph, _)| fonts.advance(font, *glyph) * TEXT).sum();
-                    items.push(Item::Glyphs { x: at, y: foot, font, size: TEXT, color: ink, bold: false, slant: false, pitch: None, glyphs: picked[from..to].iter().map(|sign| sign.1).collect(), text: picked[from..to].iter().map(|sign| sign.2).collect(), width: wide });
+                    items.push(Item::Glyphs { x: at, y: foot, font, size: TEXT, ink, bold: false, slant: false, pitch: None, glyphs: picked[from..to].iter().map(|sign| sign.1).collect(), text: picked[from..to].iter().map(|sign| sign.2).collect(), width: wide });
                     at += wide;
                     from = to;
                 }

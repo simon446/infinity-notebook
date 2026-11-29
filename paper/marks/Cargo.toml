@@ -1,0 +1,11 @@
+[package]
+name = "infinity-paper-marks"
+version = "0.1.0"
+edition = "2021"
+description = "What the notebook's modules hand each other: marks, written out in one way that all of them share"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+# (marks as bytes: small, and the same bytes for the same marks)
+postcard = { version = "=1.1.3", default-features = false, features = ["alloc"] }
+
