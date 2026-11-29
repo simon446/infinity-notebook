@@ -682,8 +682,23 @@
             background: var(--paper);
         }
         .reading .control input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--ink); border-radius: 50% 46% 52% 48%; background: var(--paper); }
-        /* a tick: the box of a task */
-        .reading .control input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--ink); }
+        /* a tick: the box of a task, drawn by hand, and ticked by hand */
+        .reading .control input[type="checkbox"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 21px;
+            height: 21px;
+            border: 0;
+            background: var(--ink);
+            --box: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 21' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.7 6.3C6.4 5.6 11.3 6.2 15.6 5.8 16 9.9 15.4 14.6 15.8 18.7 11.5 19.3 6.3 18.5 2.9 19 2.3 14.8 3.2 10.2 2.7 6.3Z'/%3E%3C/svg%3E");
+            -webkit-mask: var(--box) center / contain no-repeat;
+            mask: var(--box) center / contain no-repeat;
+            cursor: pointer;
+        }
+        .reading .control input[type="checkbox"]:checked {
+            --box: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 21' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.7 6.3C6.4 5.6 11.3 6.2 15.6 5.8 16 9.9 15.4 14.6 15.8 18.7 11.5 19.3 6.3 18.5 2.9 19 2.3 14.8 3.2 10.2 2.7 6.3Z'/%3E%3Cpath stroke-width='2.2' d='M5.6 11.6C7 13 8.2 14.6 9.2 16.2 11.6 11 14.8 6.4 19.4 2'/%3E%3C/svg%3E");
+        }
+        .reading .control input[type="checkbox"]:focus-visible { background: var(--accent); }
 
         /* A sketch is drawn on the squared paper code and math are written
            on: its own squares are those of the page (extras.mjs draws it). */
@@ -1050,6 +1065,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-I46JMH7E.js"></script>
+    <script type="module" src="./index-4THTT3UM.js"></script>
 </body>
 </html>

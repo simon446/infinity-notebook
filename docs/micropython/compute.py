@@ -184,7 +184,9 @@ def __run(payload):
             label(left, 1, title)
         line(left, bottom, left + each * len(values), bottom)
         for index, value in enumerate(values):
-            tall = max(0, value) * height / most
+            # (a whole number of the sketch's units: what stands on the bar
+            # then moves only when the bar does)
+            tall = round(max(0, value) * height / most * _UNIT) / _UNIT
             x = left + index * each
             if tall > 0:
                 rect(x + 0.17, bottom - tall, each - 0.34, tall)
