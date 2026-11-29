@@ -113,6 +113,7 @@ impl Drawing {
                 Item::Stroke { steps, width, color, dashed } => Item::Stroke { steps: steps.into_iter().map(step).collect(), width: width * scale, color, dashed },
                 Item::Link { x, y, width, height, to } => { let (x, y) = at(x, y); Item::Link { x, y, width: width * scale, height: height * scale, to } }
                 Item::Picture { x, y, width, height, name } => { let (x, y) = at(x, y); Item::Picture { x, y, width: width * scale, height: height * scale, name } }
+                Item::Control { x, y, width, height, index, spec } => { let (x, y) = at(x, y); Item::Control { x, y, width: width * scale, height: height * scale, index, spec } }
             })
             .collect()
     }

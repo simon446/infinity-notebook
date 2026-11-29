@@ -9,6 +9,7 @@ pub mod font;
 pub mod layout;
 pub mod pdf;
 pub mod rough;
+pub mod sketch;
 
 use wasm_bindgen::prelude::*;
 
@@ -39,6 +40,32 @@ pub fn formulas(markdown: &str) -> String {
     doc::formulas(markdown).join(&BETWEEN.to_string())
 }
 
+/// What separates the two halves of a program, or of its answer, where they are handed over in one string.
+pub const HALVES: char = '\u{3}';
+
+/// The page's program: the code of its blocks, `BETWEEN` between them,
+/// then `HALVES`, then the values in its writing (what each is written as)
+/// with `BETWEEN` between them. Empty if the page has no program. It is run
+/// by the page (compute.mjs, in MicroPython), and what it answers is handed
+/// back as `answer` below: for each block what `layout::Layout::program`
+/// reads, `BETWEEN` between them, then `HALVES`, then each value as it
+/// came out (one that could not be worked out starts with \u{2}).
+#[wasm_bindgen]
+pub fn program(markdown: &str) -> String {
+    if !doc::computing(markdown) {
+        return String::new();
+    }
+    let page = doc::read(markdown);
+    let between = BETWEEN.to_string();
+    format!("{}{HALVES}{}", doc::cells(&page).join(&between), doc::values(markdown).1.join(&between))
+}
+
+fn handed(markdown: &str, drawings: &str, maths: &str, answer: &str) -> layout::Handed {
+    let (cells, values) = answer.split_once(HALVES).unwrap_or((answer, ""));
+    let list = |written: &str| if written.is_empty() { Vec::new() } else { written.split(BETWEEN).map(str::to_string).collect::<Vec<_>>() };
+    layout::Handed { drawings: self::drawings(drawings), formulas: self::maths(markdown, maths), cells: list(cells), values: list(values) }
+}
+
 fn maths(markdown: &str, written: &str) -> std::collections::BTreeMap<String, String> {
     if written.is_empty() {
         return std::collections::BTreeMap::new();
@@ -49,16 +76,16 @@ fn maths(markdown: &str, written: &str) -> std::collections::BTreeMap<String, St
 /// The page as a PDF, without its emoji, diagrams and formulas (see `pdf_with`).
 #[wasm_bindgen]
 pub fn pdf(markdown: &str, title: &str) -> Vec<u8> {
-    pdf_of(markdown, title, &[], &std::collections::BTreeMap::new(), &std::collections::BTreeMap::new())
+    pdf_of(markdown, title, &layout::Handed::default(), &std::collections::BTreeMap::new())
 }
 
 /// The names of the pictures (emoji) a page has, with commas between: the
 /// files www/emoji/<name>.png, which `pdf_with` is to be given.
 #[wasm_bindgen]
-pub fn pictures(markdown: &str, drawings: &str, maths: &str) -> String {
+pub fn pictures(markdown: &str, drawings: &str, maths: &str, answer: &str) -> String {
     let fonts = font::Fonts::new();
     let page = doc::read(markdown);
-    let rows = layout::lay(&page, &fonts, draw::Theme::PAPER, pdf::COLUMN, &self::drawings(drawings), &self::maths(markdown, maths));
+    let rows = layout::lay(&page, &fonts, draw::Theme::PAPER, pdf::COLUMN, &handed(markdown, drawings, maths, answer));
     let mut names = std::collections::BTreeSet::new();
     for row in &rows {
         for item in &row.items {
@@ -74,7 +101,7 @@ pub fn pictures(markdown: &str, drawings: &str, maths: &str) -> String {
 /// their `names` (with commas between), and their files one after another
 /// in `data`, each as long as `lengths` says.
 #[wasm_bindgen]
-pub fn pdf_with(markdown: &str, title: &str, drawings: &str, maths: &str, names: &str, lengths: &[u32], data: &[u8]) -> Vec<u8> {
+pub fn pdf_with(markdown: &str, title: &str, drawings: &str, maths: &str, answer: &str, names: &str, lengths: &[u32], data: &[u8]) -> Vec<u8> {
     let mut pictures = std::collections::BTreeMap::new();
     let mut from = 0;
     for (name, length) in names.split(',').zip(lengths) {
@@ -82,14 +109,14 @@ pub fn pdf_with(markdown: &str, title: &str, drawings: &str, maths: &str, names:
         pictures.insert(name.to_string(), data[from..to].to_vec());
         from = to;
     }
-    pdf_of(markdown, title, &self::drawings(drawings), &self::maths(markdown, maths), &pictures)
+    pdf_of(markdown, title, &handed(markdown, drawings, maths, answer), &pictures)
 }
 
-pub fn pdf_of(markdown: &str, title: &str, drawings: &[String], formulas: &std::collections::BTreeMap<String, String>, pictures: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+pub fn pdf_of(markdown: &str, title: &str, handed: &layout::Handed, pictures: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     let fonts = font::Fonts::new();
     let page = doc::read(markdown);
     let theme = draw::Theme::PAPER;
-    let rows = layout::lay(&page, &fonts, theme, pdf::COLUMN, drawings, formulas);
+    let rows = layout::lay(&page, &fonts, theme, pdf::COLUMN, handed);
     pdf::write(&rows, &fonts, theme, title, pictures)
 }
 
@@ -97,7 +124,7 @@ pub fn pdf_of(markdown: &str, title: &str, drawings: &[String], formulas: &std::
 /// each, as JSON (www/paperview.mjs draws them). Colours are named by what
 /// they are for (0 ink, 1 faded, 2 rule, 3 accent): the screen has its own.
 #[wasm_bindgen]
-pub fn lay(markdown: &str, width: f64, drawings: &str, maths: &str) -> String {
+pub fn lay(markdown: &str, width: f64, drawings: &str, maths: &str, answer: &str) -> String {
     use draw::{Color, Item};
     use std::fmt::Write as _;
     let fonts = font::Fonts::new();
@@ -105,7 +132,7 @@ pub fn lay(markdown: &str, width: f64, drawings: &str, maths: &str) -> String {
     // (the page's own colours stand as these, which nothing else is: see `shade`)
     let theme = draw::Theme { ink: Color(1, 0, 254), faded: Color(2, 0, 254), rule: Color(3, 0, 254), accent: Color(4, 0, 254), paper: Color(5, 0, 254) };
     let shade = |color: &Color| if color.1 == 0 && color.2 == 254 && (1..=5).contains(&color.0) { format!("{}", color.0 - 1) } else { format!("\"#{:02x}{:02x}{:02x}\"", color.0, color.1, color.2) };
-    let rows = layout::lay(&page, &fonts, theme, width, &self::drawings(drawings), &self::maths(markdown, maths));
+    let rows = layout::lay(&page, &fonts, theme, width, &handed(markdown, drawings, maths, answer));
     let n = |value: f64| -> String {
         let hundredths = (value * 100.0).round() / 100.0;
         format!("{hundredths}")
@@ -173,6 +200,7 @@ pub fn lay(markdown: &str, width: f64, drawings: &str, maths: &str) -> String {
                 }
                 Item::Line { x1, y1, x2, y2, width, color } => write!(out, "[\"l\",{},{},{},{},{},{}]", n(*x1), n(*y1), n(*x2), n(*y2), n(*width), shade(color)).unwrap(),
                 Item::Fill { x, y, width, height, color } => write!(out, "[\"f\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), shade(color)).unwrap(),
+                Item::Control { x, y, width, height, index, spec } => write!(out, "[\"c\",{},{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), index, quoted(spec)).unwrap(),
                 Item::Picture { x, y, width, height, name } => write!(out, "[\"i\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(name)).unwrap(),
                 Item::Link { x, y, width, height, to } => write!(out, "[\"a\",{},{},{},{},{}]", n(*x), n(*y), n(*width), n(*height), quoted(to)).unwrap(),
             }

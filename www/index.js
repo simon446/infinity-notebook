@@ -201,6 +201,9 @@ function showPageName() {
 }
 
 const content = document.getElementById('content');
+// (with ?old in the address the page is read as it was before the notebook's own paper: see the end of this file)
+const OLD = new URLSearchParams(location.search).has('old');
+if (!OLD) document.documentElement.classList.add('papered');
 const editor = createEditor(document.getElementById('source'), content, {
     onEdit: edited,
     onSubmit: () => search(),
@@ -1164,45 +1167,38 @@ showPage();
 // A page is read as the notebook's own paper lays it out (../paper, in Rust:
 // paperview.mjs draws it from the same marks its PDF is written from), and
 // the print button saves that PDF. The page as it was read before (drawn
-// by the browser, from Markdown turned into HTML) is still here:
-//
-//   - with ?old in the address, always: to go back and compare;
-//   - by itself, for a page with something the paper cannot do yet:
-//     Python that runs, a sketch, a footnote, a section that folds away.
-const OLD = new URLSearchParams(location.search).has('old');
-const beyondPaper = (markdown) => /^\s*```+\s*(python\s+run|sketch)\b/m.test(markdown) || /\[\^[^\]\s]+\]/.test(markdown) || /<details[\s>]/i.test(markdown);
+// by the browser, from Markdown turned into HTML) is still here, to go
+// back to and compare: with ?old in the address. The paper never falls
+// back to it by itself.
 if (!OLD) {
     import('./paperview.mjs').then(async (view) => {
         await view.ready();
         const holder = document.getElementById('paperview');
+        holder.hidden = false;
         let drawn = null;
         let busy = false;
         const draw = async () => {
             const markdown = editor.getMarkdown();
-            const paper = !beyondPaper(markdown);
-            holder.hidden = !paper;
-            document.documentElement.classList.toggle('papered', paper);
-            if (!paper) return void (drawn = null);
             const width = Math.min(661, document.documentElement.clientWidth - 40);
             if (busy || drawn === `${width} ${markdown}`) return;
             busy = true;
             try {
                 view.draw(holder, markdown, width, await view.prepare(markdown));
-                drawn = `${width} ${markdown}`;
             } catch (error) {
-                // (what the paper fails at is read the old way)
                 console.error(error);
-                holder.hidden = true;
-                document.documentElement.classList.remove('papered');
-                drawn = `${width} ${markdown}`;
             } finally {
+                // (a control moved while this was being drawn: it is drawn again)
+                drawn = moved ? null : `${width} ${markdown}`;
+                moved = false;
                 busy = false;
             }
         };
+        // (a control of the page's program has been moved: the same page, drawn again)
+        let moved = false;
+        view.changed.call = () => { moved = busy; drawn = null; draw(); };
         draw();
         setInterval(draw, 200);
         document.getElementById('print').addEventListener('click', async (event) => {
-            if (!document.documentElement.classList.contains('papered')) return;
             event.stopImmediatePropagation();
             const link = document.createElement('a');
             link.href = URL.createObjectURL(await view.pdf(editor.getMarkdown(), document.title));

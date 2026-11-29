@@ -10,6 +10,8 @@ pub struct Style {
     pub code: bool,
     /// which of the page's links it is part of
     pub link: Option<usize>,
+    /// small and above the line (the number of a footnote)
+    pub raised: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -18,6 +20,10 @@ pub enum Inline {
     Math(String),
     /// a line ended on purpose
     Break,
+    /// a footnote is pointed to here: its name
+    Note(String),
+    /// a value the page's program works out: which of them, and what it is written as
+    Value(usize, String),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -31,6 +37,12 @@ pub enum Block {
     /// its columns (-1 left, 0 middle, 1 right), its head, and its rows: cells of writing
     Table { sides: Vec<i8>, head: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>> },
     Rule,
+    /// a block of the page's program (```python run): its code, and whether that is put away
+    Program { source: String, hide: bool },
+    /// a drawing (```sketch), as it is written
+    Sketch(String),
+    /// a section that can be folded away, under its heading
+    Details { summary: String, blocks: Vec<Block> },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -42,6 +54,10 @@ pub struct ListItem {
 pub struct Page {
     pub blocks: Vec<Block>,
     pub links: Vec<String>,
+    /// the footnotes: each its name and what it says
+    pub notes: Vec<(String, Vec<Block>)>,
+    /// whether the page has a program (Python that runs)
+    pub computing: bool,
 }
 
 enum Open {
@@ -56,9 +72,93 @@ enum Kind {
     Quote(Option<&'static str>),
     List(Option<u64>, bool, Vec<ListItem>),
     Item(Option<bool>),
+    Details(String),
+    Note(String),
+}
+
+// A value in the page's writing ({people * 2}) is taken out before the
+// Markdown is read, and a sign left in its place: read as Markdown, its
+// stars and underscores would be taken for emphasis.
+const VALUE: char = '\u{e000}';
+const VALUE_END: char = '\u{e001}';
+
+/// Whether the page has a program: a block of Python that runs.
+pub fn computing(markdown: &str) -> bool {
+    markdown.lines().any(|line| is_program(line.trim_start().trim_start_matches(['`', '~']).trim()).is_some() && (line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~")))
+}
+
+/// For the first line of a fenced block (what follows the fence): whether it is of the page's program, and then whether its code is put away.
+fn is_program(info: &str) -> Option<bool> {
+    let mut words = info.split_whitespace();
+    if !words.next()?.eq_ignore_ascii_case("python") || !words.next()?.eq_ignore_ascii_case("run") {
+        return None;
+    }
+    Some(words.any(|word| word.eq_ignore_ascii_case("hide")))
+}
+
+/// The page with its values taken out (a sign and a number in the place of each), and the values: what each is written as.
+pub fn values(markdown: &str) -> (String, Vec<String>) {
+    if !computing(markdown) {
+        return (markdown.to_string(), Vec::new());
+    }
+    let mut out = String::with_capacity(markdown.len());
+    let mut found = Vec::new();
+    let mut fence: Option<String> = None;
+    for line in markdown.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if let Some(open) = &fence {
+            if trimmed.starts_with(open.as_str()) && trimmed.trim_end().chars().all(|character| character == open.chars().next().unwrap()) {
+                fence = None;
+            }
+            out.push_str(line);
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            let mark = trimmed.chars().next().unwrap();
+            fence = Some(trimmed.chars().take_while(|character| *character == mark).collect());
+            out.push_str(line);
+            continue;
+        }
+        // (not in code, and not in math)
+        let characters: Vec<char> = line.chars().collect();
+        let mut index = 0;
+        while index < characters.len() {
+            let character = characters[index];
+            if character == '`' || character == '$' {
+                if let Some(close) = characters[index + 1..].iter().position(|other| *other == character) {
+                    out.extend(&characters[index..=index + 1 + close]);
+                    index += close + 2;
+                    continue;
+                }
+            }
+            if character == '{' {
+                let (mut end, mut deep) = (index + 1, 1);
+                while end < characters.len() && deep > 0 && characters[end] != '\n' {
+                    deep += match characters[end] { '{' => 1, '}' => -1, _ => 0 };
+                    end += 1;
+                }
+                let inside: String = characters[index + 1..end.saturating_sub(1).max(index + 1)].iter().collect();
+                if deep == 0 && !inside.trim().is_empty() {
+                    out.push(VALUE);
+                    out.push_str(&found.len().to_string());
+                    out.push(VALUE_END);
+                    found.push(inside.trim().to_string());
+                    index = end;
+                    continue;
+                }
+            }
+            out.push(character);
+            index += 1;
+        }
+    }
+    (out, found)
 }
 
 pub fn read(markdown: &str) -> Page {
+    let (markdown, exprs) = values(markdown);
+    let computing = computing(&markdown);
+    let markdown = markdown.as_str();
+    let mut notes: Vec<(String, Vec<Block>)> = Vec::new();
     let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_MATH | Options::ENABLE_GFM;
     let mut open: Vec<Open> = vec![Open::Blocks(Vec::new(), Kind::Root)];
     let mut style = Style::default();
@@ -153,6 +253,10 @@ pub fn read(markdown: &str) -> Page {
                     }
                 }
                 Tag::TableCell => open.push(Open::Inlines(Vec::new(), 8)),
+                Tag::FootnoteDefinition(name) => {
+                    close_loose(&mut open);
+                    open.push(Open::Blocks(Vec::new(), Kind::Note(name.to_string())));
+                }
                 Tag::Strong => style.bold = true,
                 Tag::Emphasis => style.italic = true,
                 Tag::Strikethrough => style.strike = true,
@@ -183,7 +287,12 @@ pub fn read(markdown: &str) -> Page {
                 }
                 TagEnd::CodeBlock => {
                     if let Some(Open::Code(language, text)) = open.pop() {
-                        add(&mut open, Block::Code { language, text });
+                        let block = match is_program(&language) {
+                            Some(hide) => Block::Program { source: text, hide },
+                            None if language.trim().eq_ignore_ascii_case("sketch") => Block::Sketch(text),
+                            None => Block::Code { language, text },
+                        };
+                        add(&mut open, block);
                     }
                 }
                 TagEnd::TableCell => {
@@ -208,6 +317,12 @@ pub fn read(markdown: &str) -> Page {
                         add(&mut open, Block::Table { sides, head, rows });
                     }
                 }
+                TagEnd::FootnoteDefinition => {
+                    close_loose(&mut open);
+                    if let Some(Open::Blocks(blocks, Kind::Note(name))) = open.pop() {
+                        notes.push((name, blocks));
+                    }
+                }
                 TagEnd::Strong => style.bold = false,
                 TagEnd::Emphasis => style.italic = false,
                 TagEnd::Strikethrough => style.strike = false,
@@ -216,7 +331,25 @@ pub fn read(markdown: &str) -> Page {
             },
             Event::Text(text) => match open.last_mut() {
                 Some(Open::Code(_, code)) => code.push_str(&text),
-                _ => inlines(&mut open).push(Inline::Text(text.to_string(), style)),
+                _ => {
+                    // (the signs left where values were: each becomes its value)
+                    let mut rest: &str = &text;
+                    while let Some(at) = rest.find(VALUE) {
+                        if at > 0 {
+                            inlines(&mut open).push(Inline::Text(rest[..at].to_string(), style));
+                        }
+                        let after = &rest[at + VALUE.len_utf8()..];
+                        let end = after.find(VALUE_END).unwrap_or(after.len());
+                        let index: usize = after[..end].parse().unwrap_or(usize::MAX);
+                        if let Some(expr) = exprs.get(index) {
+                            inlines(&mut open).push(Inline::Value(index, expr.clone()));
+                        }
+                        rest = &after[(end + VALUE_END.len_utf8()).min(after.len())..];
+                    }
+                    if !rest.is_empty() {
+                        inlines(&mut open).push(Inline::Text(rest.to_string(), style));
+                    }
+                }
             },
             Event::Code(text) => inlines(&mut open).push(Inline::Text(text.to_string(), Style { code: true, ..style })),
             Event::InlineMath(text) => inlines(&mut open).push(Inline::Math(text.to_string())),
@@ -235,14 +368,44 @@ pub fn read(markdown: &str) -> Page {
                     }
                 }
             }
-            Event::Html(text) | Event::InlineHtml(text) => inlines(&mut open).push(Inline::Text(text.to_string(), style)),
-            Event::FootnoteReference(name) => inlines(&mut open).push(Inline::Text(format!("[{name}]"), style)),
+            Event::Html(text) | Event::InlineHtml(text) => {
+                // A section that folds away: <details>, its heading in <summary>, and what is in it.
+                let lower = text.to_ascii_lowercase();
+                let mut taken = false;
+                if lower.contains("<details") {
+                    close_loose(&mut open);
+                    open.push(Open::Blocks(Vec::new(), Kind::Details(String::new())));
+                    taken = true;
+                }
+                if let (Some(from), Some(to)) = (lower.find("<summary>"), lower.find("</summary>")) {
+                    for entry in open.iter_mut().rev() {
+                        if let Open::Blocks(_, Kind::Details(summary)) = entry {
+                            *summary = text[from + 9..to.max(from + 9)].trim().to_string();
+                            break;
+                        }
+                    }
+                    taken = true;
+                }
+                if lower.contains("</details>") {
+                    close_loose(&mut open);
+                    if matches!(open.last(), Some(Open::Blocks(_, Kind::Details(_)))) {
+                        if let Some(Open::Blocks(blocks, Kind::Details(summary))) = open.pop() {
+                            add(&mut open, Block::Details { summary, blocks });
+                        }
+                    }
+                    taken = true;
+                }
+                if !taken {
+                    inlines(&mut open).push(Inline::Text(text.to_string(), style));
+                }
+            }
+            Event::FootnoteReference(name) => inlines(&mut open).push(Inline::Note(name.to_string())),
         }
     }
     close_loose(&mut open);
     match open.into_iter().next() {
-        Some(Open::Blocks(blocks, _)) => Page { blocks, links },
-        _ => Page { blocks: Vec::new(), links },
+        Some(Open::Blocks(blocks, _)) => Page { blocks, links, notes, computing },
+        _ => Page { blocks: Vec::new(), links, notes, computing },
     }
 }
 
@@ -252,7 +415,7 @@ pub fn diagrams(page: &Page) -> Vec<&str> {
         for block in blocks {
             match block {
                 Block::Code { language, text } if language == "mermaid" => out.push(text.as_str()),
-                Block::Quote { blocks, .. } => walk(blocks, out),
+                Block::Quote { blocks, .. } | Block::Details { blocks, .. } => walk(blocks, out),
                 Block::List { items, .. } => {
                     for item in items {
                         walk(&item.blocks, out);
@@ -290,4 +453,25 @@ pub fn formulas(markdown: &str) -> Vec<String> {
         }
     }
     found.into_iter().collect()
+}
+
+/// The page's program: the code of its blocks, in order.
+pub fn cells(page: &Page) -> Vec<&str> {
+    fn walk<'a>(blocks: &'a [Block], out: &mut Vec<&'a str>) {
+        for block in blocks {
+            match block {
+                Block::Program { source, .. } => out.push(source.as_str()),
+                Block::Quote { blocks, .. } | Block::Details { blocks, .. } => walk(blocks, out),
+                Block::List { items, .. } => {
+                    for item in items {
+                        walk(&item.blocks, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.blocks, &mut out);
+    out
 }

@@ -447,6 +447,8 @@ export function createEditor(source, reading, { onEdit, onSubmit, onState }) {
      * that has been drawn, say, stays while the page goes on below it.
      */
     render(growing = false) {
+      // (read as the notebook's own paper lays it out: nothing to make here)
+      if (document.documentElement.classList.contains('papered')) return;
       const markdown = editor.getMarkdown();
       const key = `${growing ? "growing" : "whole"}\n${markdown}`;
       if (key === rendered) return;

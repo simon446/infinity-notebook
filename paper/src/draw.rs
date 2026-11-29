@@ -71,6 +71,11 @@ pub enum Item {
     /// A line drawn along an outline.
     Stroke { steps: Vec<Step>, width: f64, color: Color, dashed: bool },
     Link { x: f64, y: f64, width: f64, height: f64, to: String },
+    /// Where a control of the page's program is (a slider, a field, a box
+    /// to tick): on a screen a real one is laid over it. `index` is which of
+    /// the program's controls it is; what else a screen needs is in `spec`
+    /// (kind, low, high, step and value, with tabs between).
+    Control { x: f64, y: f64, width: f64, height: f64, index: usize, spec: String },
     /// A picture (an emoji), by its name.
     Picture { x: f64, y: f64, width: f64, height: f64, name: String },
 }
@@ -78,7 +83,7 @@ pub enum Item {
 impl Item {
     pub fn moved(mut self, by_x: f64, by_y: f64) -> Item {
         match &mut self {
-            Item::Glyphs { x, y, .. } | Item::Fill { x, y, .. } | Item::Link { x, y, .. } | Item::Picture { x, y, .. } => {
+            Item::Glyphs { x, y, .. } | Item::Fill { x, y, .. } | Item::Link { x, y, .. } | Item::Picture { x, y, .. } | Item::Control { x, y, .. } => {
                 *x += by_x;
                 *y += by_y;
             }

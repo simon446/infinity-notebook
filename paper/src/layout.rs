@@ -4,7 +4,7 @@
 //! broken here, and the same page comes out the same wherever this runs.
 
 use crate::doc::{Block, Inline, ListItem, Page, Style};
-use crate::draw::{Color, Item, Theme};
+use crate::draw::{Color, Item, Step, Theme};
 use std::rc::Rc;
 use crate::font::{Font, Fonts, CODE, CODE_BOLD, WRITING};
 
@@ -59,35 +59,82 @@ struct Sign {
     mark: Option<Rc<Vec<Item>>>,
 }
 
+/// What a page is handed besides itself: what other modules, and the page's
+/// program, have made of parts of it.
+#[derive(Default)]
+pub struct Handed {
+    /// the page's diagrams, drawn (diagram.rs says how they are written), in the order they are on the page
+    pub drawings: Vec<String>,
+    /// the page's formulas, set (the same), by what `doc::formula_key` calls them
+    pub formulas: std::collections::BTreeMap<String, String>,
+    /// what each block of the page's program answered, in order (see `Layout::program`)
+    pub cells: Vec<String>,
+    /// the values in the page's writing, worked out, in order; one that could not be starts with \u{2}
+    pub values: Vec<String>,
+}
+
 pub struct Layout<'a> {
     pub fonts: &'a Fonts,
     pub theme: Theme,
     pub width: f64,
     links: &'a [String],
-    /// the page's formulas, set elsewhere and written out (diagram.rs), by what they are written as
-    formulas: &'a std::collections::BTreeMap<String, String>,
-    /// the page's diagrams, drawn elsewhere and written out (diagram.rs), in the order they are on the page
-    drawings: &'a [String],
-    /// how many of them have been put on the page so far
+    handed: &'a Handed,
+    /// how many of the diagrams have been put on the page so far, and how many of the program's blocks
     drawn: std::cell::Cell<usize>,
+    ran: std::cell::Cell<usize>,
+    /// the footnotes pointed to so far, in that order: a footnote's number is its place here
+    noted: std::cell::RefCell<Vec<String>>,
 }
 
-pub fn lay(page: &Page, fonts: &Fonts, theme: Theme, width: f64, drawings: &[String], formulas: &std::collections::BTreeMap<String, String>) -> Vec<Row> {
-    let layout = Layout { fonts, theme, width, links: &page.links, formulas, drawings, drawn: std::cell::Cell::new(0) };
-    layout.blocks(&page.blocks, width, false)
+/// What is worked out is written in this blue (the notebook's code blue).
+const WORKED: Color = Color(0x1c, 0x4a, 0x6e);
+
+pub fn lay(page: &Page, fonts: &Fonts, theme: Theme, width: f64, handed: &Handed) -> Vec<Row> {
+    let layout = Layout { fonts, theme, width, links: &page.links, handed, drawn: std::cell::Cell::new(0), ran: std::cell::Cell::new(0), noted: std::cell::RefCell::new(Vec::new()) };
+    let mut rows = layout.blocks(&page.blocks, width, false);
+    // The footnotes that were pointed to, under a short rule, each behind its number.
+    let noted = layout.noted.borrow().clone();
+    let mut first = true;
+    for (index, name) in noted.iter().enumerate() {
+        let Some((_, blocks)) = page.notes.iter().find(|(other, _)| other == name) else { continue };
+        if first {
+            rows.push(Row::blank());
+            rows.push(Row { lines: 1, items: vec![Item::Line { x1: 0.0, y1: LINE / 2.0, x2: width * 0.3, y2: LINE / 2.0, width: 1.5, color: theme.ink }], blank: false, keep: true });
+            rows.push(Row::blank());
+            first = false;
+        }
+        let inset = LINE;
+        let mut inner = layout.blocks(blocks, width - inset, false);
+        for row in &mut inner {
+            row.items = std::mem::take(&mut row.items).into_iter().map(|item| item.moved(inset, 0.0)).collect();
+        }
+        if let Some(head) = inner.first_mut() {
+            let number = [Inline::Text(format!("{}.", index + 1), Style::default())];
+            let signs = layout.signs(&number, Hand { size: TEXT, color: theme.ink, bold: false });
+            let wide: f64 = signs.iter().map(|sign| sign.advance).sum();
+            head.items.extend(layout.put(&signs, (inset - 6.0 - wide).max(0.0), head.lines as f64 * LINE - LINE + FOOT));
+        }
+        rows.extend(inner);
+    }
+    rows
 }
 
 impl<'a> Layout<'a> {
     fn blocks(&self, blocks: &[Block], width: f64, tight: bool) -> Vec<Row> {
         let mut rows = Vec::new();
         for (index, block) in blocks.iter().enumerate() {
-            if index > 0 && !tight {
+            let made = self.block(block, width);
+            // (a block that takes no room, as a part of the program that shows nothing, has no empty line before it either)
+            if made.iter().all(|row| row.lines == 0) {
+                continue;
+            }
+            if !rows.is_empty() && !tight {
                 let mut gap = Row::blank();
                 // (the empty line under a heading stays with it)
                 gap.keep = rows.last().map_or(false, |row: &Row| row.keep);
                 rows.push(gap);
             }
-            rows.extend(self.block(block, width));
+            rows.extend(made);
         }
         rows
     }
@@ -117,10 +164,32 @@ impl<'a> Layout<'a> {
                 vec![Row { lines: 1, items: vec![line], blank: false, keep: false }]
             }
             Block::Table { sides, head, rows } => self.table(sides, head, rows, width),
+            Block::Sketch(text) => self.sketch(text, width),
+            Block::Program { source, hide } => self.program(source, *hide, width),
+            Block::Details { summary, blocks } => {
+                // Its heading, behind a small arrow that points down: on paper it is always open.
+                let heading = [Inline::Text(summary.clone(), Style::default())];
+                let inset = 20.0;
+                let mut rows = self.writing(&heading, width - inset, Hand { size: TEXT, color: self.theme.ink, bold: false }, 1);
+                for row in &mut rows {
+                    row.items = std::mem::take(&mut row.items).into_iter().map(|item| item.moved(inset, 0.0)).collect();
+                    row.keep = true;
+                }
+                if let Some(head) = rows.first_mut() {
+                    head.items.push(Item::Shape { steps: vec![Step::Move(2.0, 13.0), Step::Line(13.0, 13.0), Step::Line(7.5, 22.0), Step::Close], clip: None, color: self.theme.ink });
+                }
+                if !blocks.is_empty() {
+                    let mut gap = Row::blank();
+                    gap.keep = true;
+                    rows.push(gap);
+                    rows.extend(self.blocks(blocks, width, false));
+                }
+                rows
+            }
             Block::Code { language, text } if language == "mermaid" => match {
                 let index = self.drawn.get();
                 self.drawn.set(index + 1);
-                self.drawings.get(index).and_then(|written| crate::diagram::read(written, self.fonts, self.theme))
+                self.handed.drawings.get(index).and_then(|written| crate::diagram::read(written, self.fonts, self.theme))
             } {
                 Some(drawing) => {
                     // As it is drawn, or smaller to go on the page; in the middle, on whole lines.
@@ -280,8 +349,45 @@ impl<'a> Layout<'a> {
     fn signs(&self, inlines: &[Inline], hand: Hand) -> Vec<Sign> {
         let mut signs = Vec::new();
         for inline in inlines {
+            let worked: String;
+            let mut ink = hand.color;
             let (text, style) = match inline {
                 Inline::Text(text, style) => (text.as_str(), *style),
+                Inline::Note(name) => {
+                    // The footnote's number, small and raised: its place among those pointed to so far.
+                    let number = {
+                        let mut noted = self.noted.borrow_mut();
+                        match noted.iter().position(|other| other == name) {
+                            Some(place) => place + 1,
+                            None => {
+                                noted.push(name.clone());
+                                noted.len()
+                            }
+                        }
+                    };
+                    let size = (hand.size * 0.68).round();
+                    let text = number.to_string();
+                    let glyphs: Vec<u16> = text.chars().map(|character| self.fonts.pick(&WRITING, character).1).collect();
+                    let wide: f64 = glyphs.iter().map(|glyph| self.fonts.advance(Font::Hand, *glyph) * size).sum();
+                    let raised = Item::Glyphs { x: 1.0, y: -hand.size * 0.42, font: Font::Hand, size, color: self.theme.accent, bold: false, slant: false, pitch: None, glyphs, text, width: wide };
+                    signs.push(Sign { character: '\u{fffc}', font: Font::Hand, glyph: 0, advance: wide + 2.0, size: hand.size, color: hand.color, bold: false, slant: false, strike: false, link: None, ends: false, mark: Some(Rc::new(vec![raised])) });
+                    continue;
+                }
+                Inline::Value(index, written) => {
+                    // What the page's program made of it; or, if it could make nothing, as it is written.
+                    match self.handed.values.get(*index) {
+                        Some(value) if !value.starts_with('\u{2}') => {
+                            worked = value.clone();
+                            ink = WORKED;
+                        }
+                        Some(_) => {
+                            worked = format!("{{{written}}}");
+                            ink = Color(0x8f, 0x23, 0x14);
+                        }
+                        None => worked = format!("{{{written}}}"),
+                    }
+                    (worked.as_str(), Style::default())
+                }
                 Inline::Math(source) => {
                     let source = source.trim_start_matches('\u{0}');
                     if let Some((items, wide, _, _)) = self.formula(source, false, hand.size, hand.color) {
@@ -334,7 +440,7 @@ impl<'a> Layout<'a> {
                     glyph,
                     advance: self.fonts.advance(font, glyph) * size,
                     size,
-                    color: if style.link.is_some() { self.theme.accent } else { hand.color },
+                    color: if style.link.is_some() { self.theme.accent } else { ink },
                     // (the hand has no bold of its own: its strokes are made thicker; code has)
                     bold: bold && !style.code,
                     slant: style.italic,
@@ -447,7 +553,7 @@ impl<'a> Layout<'a> {
     /// marks from the left end of the line it stands on, how wide it is, and
     /// how far it reaches above and below that line.
     fn formula(&self, source: &str, display: bool, size: f64, color: Color) -> Option<(Vec<Item>, f64, f64, f64)> {
-        let written = self.formulas.get(&crate::doc::formula_key(source, display))?;
+        let written = self.handed.formulas.get(&crate::doc::formula_key(source, display))?;
         // (a formula is written in the ink it stands in, unless it names a colour itself)
         let theme = Theme { ink: color, ..self.theme };
         let drawing = crate::diagram::read(written, self.fonts, theme)?;
@@ -575,6 +681,126 @@ impl<'a> Layout<'a> {
             }
         }
         rows
+    }
+
+    /// A sketch, on squared paper: as many lines as it is tall, and made smaller if it is wider than the page.
+    fn sketch(&self, text: &str, width: f64) -> Vec<Row> {
+        let (items, right, bottom) = crate::sketch::draw(text, self.fonts, self.theme.ink);
+        let squares = ((width - 1.0) / LINE).floor().max(4.0);
+        let room = squares * LINE;
+        let scale = if right + 5.0 > room { room / (right + 5.0) } else { 1.0 };
+        let lines = (((bottom * scale + crate::sketch::UNIT) / LINE).ceil() as u32).max(1);
+        let mut all = self.squares_of(squares, lines);
+        // (a sketch's lines are those of the paper: its top is the rule above it)
+        all.extend(crate::diagram::Drawing { items, width: right, height: bottom, depth: 0.0 }.placed(scale, 0.5, -0.5));
+        vec![Row { lines, items: all, blank: false, keep: false }]
+    }
+
+    /// A block of the page's program: its code (unless that is put away),
+    /// its controls, and what it answered when it ran. The answer is handed
+    /// over as lines, tabs between their parts (and \u{2} for a new line
+    /// inside a part):
+    ///
+    ///   C  index  kind  name  low  high  step  value     a control
+    ///   T  text                                          what it printed
+    ///   X  markdown                                      what it showed as Markdown
+    ///   E  what went wrong
+    fn program(&self, source: &str, hide: bool, width: f64) -> Vec<Row> {
+        let index = self.ran.get();
+        self.ran.set(index + 1);
+        let mut parts: Vec<Vec<Row>> = Vec::new();
+        if !hide {
+            parts.push(self.code(source, width));
+        }
+        let mut controls: Vec<Row> = Vec::new();
+        let mut outs: Vec<Vec<Row>> = Vec::new();
+        let answer = self.handed.cells.get(index).map(String::as_str).unwrap_or("");
+        for line in answer.lines() {
+            let fields: Vec<String> = line.split('\t').map(|field| field.replace('\u{2}', "\n")).collect();
+            match fields.first().map(String::as_str) {
+                Some("C") if fields.len() >= 8 => controls.push(self.control(&fields)),
+                Some("T") if fields.len() >= 2 => {
+                    let mut rows = Vec::new();
+                    for text in fields[1].trim_end_matches('\n').split('\n') {
+                        rows.extend(self.writing(&[Inline::Text(text.to_string(), Style::default())], width, Hand { size: TEXT, color: WORKED, bold: false }, 1));
+                    }
+                    outs.push(rows);
+                }
+                Some("X") if fields.len() >= 2 => {
+                    // (Markdown of its own: a table, a sketch, writing)
+                    let page = crate::doc::read(&fields[1]);
+                    let handed = Handed::default();
+                    let inner = Layout { fonts: self.fonts, theme: self.theme, width, links: &page.links, handed: &handed, drawn: std::cell::Cell::new(0), ran: std::cell::Cell::new(0), noted: std::cell::RefCell::new(Vec::new()) };
+                    outs.push(inner.blocks(&page.blocks, width, false));
+                }
+                Some("E") if fields.len() >= 2 => outs.push(self.writing(&[Inline::Text(fields[1].clone(), Style::default())], width, Hand { size: TEXT, color: Color(0x8f, 0x23, 0x14), bold: false }, 1)),
+                _ => {}
+            }
+        }
+        if !controls.is_empty() {
+            parts.push(controls);
+        }
+        parts.extend(outs);
+        let mut rows = Vec::new();
+        for part in parts.into_iter().filter(|part| !part.is_empty()) {
+            if !rows.is_empty() {
+                rows.push(Row::blank());
+            }
+            rows.extend(part);
+        }
+        if rows.is_empty() {
+            // (a block that shows nothing takes no room; the empty line after it is not needed either)
+            rows.push(Row { lines: 0, items: Vec::new(), blank: true, keep: false });
+        }
+        rows
+    }
+
+    /// The row of a control: its name, the control as drawn, and where a screen lays a real one over it.
+    fn control(&self, fields: &[String]) -> Row {
+        let (index, kind, name) = (fields[1].parse::<usize>().unwrap_or(0), fields[2].as_str(), fields[3].as_str());
+        let number = |field: &str| field.parse::<f64>().unwrap_or(0.0);
+        let (low, high, value) = (number(&fields[4]), number(&fields[5]), fields[7].as_str());
+        let spec = format!("{kind}\t{}\t{}\t{}\t{value}", fields[4], fields[5], fields[6]);
+        let (ink, faded) = (self.theme.ink, self.theme.faded);
+        let label = self.signs(&[Inline::Text(name.to_string(), Style::default())], Hand { size: TEXT, color: faded, bold: false });
+        let mut items = self.put(&label, 0.0, FOOT);
+        let mut at: f64 = label.iter().map(|sign| sign.advance).sum::<f64>() + 12.0;
+        let shown = |text: &str, x: f64| self.put(&self.signs(&[Inline::Text(text.to_string(), Style::default())], Hand { size: TEXT, color: WORKED, bold: false }), x, FOOT);
+        let middle = LINE / 2.0 + 3.0;
+        match kind {
+            "slider" => {
+                let long = 160.0;
+                let part = if high > low { ((number(value) - low) / (high - low)).clamp(0.0, 1.0) } else { 0.0 };
+                items.push(Item::Line { x1: at, y1: middle, x2: at + long, y2: middle, width: 2.0, color: ink });
+                let (x, r) = (at + 6.0 + part * (long - 12.0), 6.0);
+                let k = r * 0.5523;
+                let knob = vec![Step::Move(x + r, middle), Step::Curve(x + r, middle + k, x + k, middle + r, x, middle + r), Step::Curve(x - k, middle + r, x - r, middle + k, x - r, middle), Step::Curve(x - r, middle - k, x - k, middle - r, x, middle - r), Step::Curve(x + k, middle - r, x + r, middle - k, x + r, middle), Step::Close];
+                items.push(Item::Shape { steps: knob.clone(), clip: None, color: self.theme.paper });
+                items.push(Item::Stroke { steps: knob, width: 2.0, color: ink, dashed: false });
+                items.push(Item::Control { x: at, y: 0.0, width: long, height: LINE, index, spec });
+                at += long + 12.0;
+                items.extend(shown(value, at));
+            }
+            "checkbox" => {
+                let (x, y, side) = (at, 10.0, 14.0);
+                for (x1, y1, x2, y2) in [(x, y, x + side, y), (x + side, y, x + side, y + side), (x + side, y + side, x, y + side), (x, y + side, x, y)] {
+                    items.push(Item::Line { x1, y1, x2, y2, width: 1.5, color: ink });
+                }
+                if value == "true" || value == "1" || value == "True" {
+                    items.push(Item::Line { x1: x + 3.0, y1: y + 7.0, x2: x + 6.5, y2: y + 11.0, width: 1.8, color: ink });
+                    items.push(Item::Line { x1: x + 6.5, y1: y + 11.0, x2: x + side + 3.0, y2: y - 3.0, width: 1.8, color: ink });
+                }
+                items.push(Item::Control { x: x - 4.0, y: 4.0, width: side + 8.0, height: side + 10.0, index, spec });
+            }
+            _ => {
+                // a number or some words, on a line of their own to write on
+                let long = 140.0;
+                items.extend(shown(value, at + 2.0));
+                items.push(Item::Line { x1: at, y1: LINE - 2.5, x2: at + long, y2: LINE - 2.5, width: 1.0, color: faded });
+                items.push(Item::Control { x: at, y: 0.0, width: long, height: LINE, index, spec });
+            }
+        }
+        Row { lines: 1, items, blank: false, keep: false }
     }
 
     /// The lines down a row of squared paper, from the rule above it to its own.
