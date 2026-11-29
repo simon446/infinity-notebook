@@ -69,3 +69,11 @@ fn a_page_for_a_screen_is_json_with_named_marks() {
     assert_eq!(first["marks"][0]["is"], "glyphs");
     assert_eq!(first["marks"][0]["ink"], "ink");
 }
+
+#[test]
+fn braces_in_a_formula_are_not_values() {
+    let page = "```python run\nn = 2\n```\n\n$$\n\\begin{aligned} a &= {n} \\\\ b &= 2 \\end{aligned}\n$$\n\nAnd {n} is one.\n";
+    assert_eq!(doc::values(page).1, ["n"]);
+    let formulas = infinity_paper::Page::read(page).formulas();
+    assert!(formulas.iter().any(|key| key.starts_with('d') && key.contains("\\begin{aligned}")), "{formulas:?}");
+}

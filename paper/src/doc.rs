@@ -104,6 +104,7 @@ pub fn values(markdown: &str) -> (String, Vec<String>) {
     let mut out = String::with_capacity(markdown.len());
     let mut found = Vec::new();
     let mut fence: Option<String> = None;
+    let mut display = false;
     for line in markdown.split_inclusive('\n') {
         let trimmed = line.trim_start();
         if let Some(open) = &fence {
@@ -119,11 +120,22 @@ pub fn values(markdown: &str) -> (String, Vec<String>) {
             out.push_str(line);
             continue;
         }
-        // (not in code, and not in math)
+        // (not in code, and not in math: a formula on lines of its own goes on over several lines)
         let characters: Vec<char> = line.chars().collect();
         let mut index = 0;
         while index < characters.len() {
             let character = characters[index];
+            if character == '$' && characters.get(index + 1) == Some(&'$') {
+                display = !display;
+                out.push_str("$$");
+                index += 2;
+                continue;
+            }
+            if display {
+                out.push(character);
+                index += 1;
+                continue;
+            }
             if character == '`' || character == '$' {
                 if let Some(close) = characters[index + 1..].iter().position(|other| *other == character) {
                     out.extend(&characters[index..=index + 1 + close]);
@@ -439,7 +451,9 @@ pub fn formula_key(source: &str, display: bool) -> String {
 pub fn formulas(markdown: &str) -> Vec<String> {
     let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_MATH | Options::ENABLE_GFM;
     let mut found = std::collections::BTreeSet::new();
-    for event in Parser::new_ext(markdown, options) {
+    // (as the page itself is read: with the values of its program taken out)
+    let (markdown, _) = values(markdown);
+    for event in Parser::new_ext(&markdown, options) {
         match event {
             Event::InlineMath(source) => {
                 found.insert(formula_key(&source, false));
