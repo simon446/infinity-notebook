@@ -1161,35 +1161,53 @@ try {
 } catch { /* no storage: nothing to go on with */ }
 showPage();
 
-// The notebook's own paper, tried: with ?paper in the address the page is
-// drawn as that lays it out, and the print button saves the PDF it writes.
-if (new URLSearchParams(location.search).has('paper')) {
+// A page is read as the notebook's own paper lays it out (../paper, in Rust:
+// paperview.mjs draws it from the same marks its PDF is written from), and
+// the print button saves that PDF. The page as it was read before (drawn
+// by the browser, from Markdown turned into HTML) is still here:
+//
+//   - with ?old in the address, always: to go back and compare;
+//   - by itself, for a page with something the paper cannot do yet:
+//     Python that runs, a sketch, a footnote, a section that folds away.
+const OLD = new URLSearchParams(location.search).has('old');
+const beyondPaper = (markdown) => /^\s*```+\s*(python\s+run|sketch)\b/m.test(markdown) || /\[\^[^\]\s]+\]/.test(markdown) || /<details[\s>]/i.test(markdown);
+if (!OLD) {
     import('./paperview.mjs').then(async (view) => {
         await view.ready();
         const holder = document.getElementById('paperview');
-        holder.hidden = false;
-        document.documentElement.classList.add('papered');
         let drawn = null;
         let busy = false;
         const draw = async () => {
             const markdown = editor.getMarkdown();
+            const paper = !beyondPaper(markdown);
+            holder.hidden = !paper;
+            document.documentElement.classList.toggle('papered', paper);
+            if (!paper) return void (drawn = null);
             const width = Math.min(661, document.documentElement.clientWidth - 40);
             if (busy || drawn === `${width} ${markdown}`) return;
             busy = true;
             try {
                 view.draw(holder, markdown, width, await view.prepare(markdown));
                 drawn = `${width} ${markdown}`;
+            } catch (error) {
+                // (what the paper fails at is read the old way)
+                console.error(error);
+                holder.hidden = true;
+                document.documentElement.classList.remove('papered');
+                drawn = `${width} ${markdown}`;
             } finally {
                 busy = false;
             }
         };
+        draw();
         setInterval(draw, 200);
         document.getElementById('print').addEventListener('click', async (event) => {
+            if (!document.documentElement.classList.contains('papered')) return;
             event.stopImmediatePropagation();
             const link = document.createElement('a');
             link.href = URL.createObjectURL(await view.pdf(editor.getMarkdown(), document.title));
             link.download = `${document.title || 'page'}.pdf`;
             link.click();
         }, true);
-    });
+    }).catch((error) => console.error(error));
 }
