@@ -77,14 +77,22 @@ export function extent(items) {
 
 const SVG = "http://www.w3.org/2000/svg";
 
-/** A stroke as a smooth line through its points. */
+/**
+ * A stroke as a line through its points: rounded where it bends gently, as
+ * a pen goes, and with a corner where it turns sharply, as the hand meant.
+ */
 export function strokePath(points) {
   if (points.length === 1) return `M${points[0][0]} ${points[0][1]}l0.01 0`;
   let path = `M${points[0][0]} ${points[0][1]}`;
   for (let index = 1; index < points.length - 1; index++) {
+    const [beforeX, beforeY] = points[index - 1];
     const [x, y] = points[index];
     const [nextX, nextY] = points[index + 1];
-    path += `Q${x} ${y} ${(x + nextX) / 2} ${(y + nextY) / 2}`;
+    const [inX, inY, outX, outY] = [x - beforeX, y - beforeY, nextX - x, nextY - y];
+    const straight = (inX * outX + inY * outY) / (Math.hypot(inX, inY) * Math.hypot(outX, outY) || 1);
+    const middle = `${(x + nextX) / 2} ${(y + nextY) / 2}`;
+    // (a turn of more than about 50 degrees is a corner)
+    path += straight < 0.64 ? `L${x} ${y}L${middle}` : `Q${x} ${y} ${middle}`;
   }
   const [endX, endY] = points[points.length - 1];
   return `${path}L${endX} ${endY}`;

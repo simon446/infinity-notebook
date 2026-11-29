@@ -659,8 +659,9 @@
             background: linear-gradient(to right, var(--rule) 1px, transparent 1px) 0 0 / var(--line) 100%;
         }
         .reading .sketch svg { position: absolute; left: 0; top: calc(-1px - var(--shift-text, 9px)); overflow: visible; color: var(--ink); }
-        .sketch svg path { fill: none; }
-        .sketch svg .stroke { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+        /* (the same on the page and on the drawing board) */
+        :is(.sketch, .sketch-surface) svg path { fill: none; }
+        :is(.sketch, .sketch-surface) svg .stroke { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
         /* One wider than the window is smaller, on a ground of its own. */
         .reading .sketch.small::before { display: none; }
         .reading .sketch.small svg { position: static; display: block; width: 100%; height: auto; background: var(--ground); border-radius: 8px; }
