@@ -227,14 +227,17 @@ markdownIt.core.ruler.push("end_of_proof", (state) => {
   for (const token of state.tokens) {
     const last = token.type === "inline" ? token.children[token.children.length - 1] : undefined;
     const mark = last?.type === "text" ? /\s*([\u220E\u25A0\u25A1\u25AE])$/u.exec(last.content) : null;
-    if (!mark || mark.index === 0 && token.children.length === 1) continue;
+    if (!mark) continue;
+    // (on a line of its own, after a formula, it has that line to itself)
+    const alone = mark.index === 0 && token.children.length === 1;
     last.content = last.content.slice(0, mark.index);
     const end = new state.Token("end_of_proof", "span", 0);
     end.content = mark[1];
+    end.meta = { alone };
     token.children.push(end);
   }
 });
-rules.end_of_proof = (tokens, index) => `<span class="qed">${escapeHtml(tokens[index].content)}</span>`;
+rules.end_of_proof = (tokens, index) => `<span class="qed${tokens[index].meta.alone ? " alone" : ""}">${escapeHtml(tokens[index].content)}</span>`;
 
 rules.callout_title = (tokens, index) => `<p class="callout-title">${escapeHtml(tokens[index].content)}</p>\n`;
 
