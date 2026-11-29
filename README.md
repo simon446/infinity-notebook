@@ -28,9 +28,9 @@ top to bottom by [MicroPython](https://micropython.org/) (`www/compute.py`), wit
 writing that are worked out by it. It runs in a frame with no origin, network or storage
 (`www/compute.mjs`), since a page can come from anywhere. Moving a control changes only what is
 shown, never the page or its number. A program that takes time is not run from the top for
-it: the whole interpreter is pictured after each block (`www/compute-worker.js`), and the
-page runs on from the block that asked for the control, exactly as if it had been run from
-the top.
+it: the whole interpreter is pictured after work that took a while (`www/compute-worker.js`),
+and the page runs on from the last picture before the block that asked for the control,
+exactly as if it had been run from the top. Quick blocks are not pictured but run again.
 
 Decoding a page needs exactly the numbers that were produced when it was encoded, on every
 device. So the model does not run on a general runtime or a GPU but in `src/model.rs`, a

@@ -87,14 +87,13 @@ python.runPython("__begin()");
 }
 const start = picture();   // before any block
 known = start;
-let done = [];             // for each block that has been run: its source, what it answered, the picture after it
+let done = [];             // for each block that has been run: its source, what it answered, and the picture after it, if one was taken
 let positions = [];        // where the controls were when they were
-// A page whose program takes no time to speak of is simply run from the top
-// each time, which is quicker than taking pictures of it. One that takes
-// longer is run with a picture after each block, and from then on only
-// from the block that something changed in.
-const LONG = 12; // milliseconds
-let careful = false;
+// A picture is only worth taking after work that takes time: what is quick
+// to run again is simply run again, which is quicker than picturing it. So
+// one is taken once the blocks run since the last picture have taken this
+// long together, and a page of small blocks is never pictured at all.
+const WORTH = 10; // milliseconds
 
 const alike = (one, other) => (one ?? null) === (other ?? null);
 
@@ -102,30 +101,38 @@ onmessage = (event) => {
   const { id, payload } = event.data;
   try {
     const { cells, exprs, values } = JSON.parse(payload);
-    // From which block on must the page be run? From the first whose source
-    // has changed, or that asked for a control which has been moved since.
-    let from = 0;
+    // Which is the first block that is not as it was run? The first whose
+    // source has changed, or that asked for a control moved since.
+    let changed = 0;
     let control = 0;
-    for (; careful && from < done.length && from < cells.length && done[from].source === cells[from] && done[from].after; from++) {
-      const asked = done[from].answer.controls.length;
+    for (; changed < done.length && changed < cells.length && done[changed].source === cells[changed]; changed++) {
+      const asked = done[changed].answer.controls.length;
       let moved = false;
       for (let index = control; index < control + asked; index++) moved ||= !alike(values[index], positions[index]);
       if (moved) break;
       control += asked;
     }
+    // The page is run on from the last picture before that block (the
+    // blocks between are quick, or there would be a picture after them).
+    let from = changed;
+    while (from > 0 && !done[from - 1].after) from--;
     done.length = from;
-    putBack(from === 0 ? start : done[from - 1].after);
-    const began = performance.now();
+    let last = from === 0 ? start : done[from - 1].after;
+    putBack(last);
+    let since = 0;
     for (let cell = from; cell < cells.length; cell++) {
       known = undefined; // (the block changes the memory)
+      const began = performance.now();
       const answer = call("__cell", { source: cells[cell], values, cell });
-      const after = careful ? picture(cell === 0 ? start : done[cell - 1].after) : undefined;
-      if (after) known = after;
+      since += performance.now() - began;
+      let after;
+      if (since > WORTH) {
+        last = known = after = picture(last);
+        since = 0;
+      }
       done.push({ source: cells[cell], answer, after });
     }
-    const took = performance.now() - began;
-    // The values in the writing are worked out last, and leave no trace:
-    // the memory is put back before anything else is run.
+    // The values in the writing are worked out last, and leave no trace.
     known = undefined;
     const worked = call("__values", exprs);
     positions = values.slice();
@@ -142,7 +149,10 @@ onmessage = (event) => {
         kept: kept.size * PIECE,
       }),
     });
-    if (!careful && from === 0 && took > LONG) careful = true;
+    // The answer is on its way. Now, while nothing waits for it, the memory
+    // is put back as in the last picture: the next run starts from there or
+    // from near it, and so starts at once.
+    putBack(last);
   } catch (problem) {
     // (nothing can be trusted now: from the top, next time)
     done = [];
