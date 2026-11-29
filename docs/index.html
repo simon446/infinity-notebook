@@ -30,6 +30,12 @@
         .papered #content { display: none; }
         .editing #paperview { display: none; }
         #paperview { position: relative; max-width: 661px; margin: 0 auto; padding: 0 20px calc(4 * var(--line)); }
+        .paper-fold { cursor: pointer; outline: 0; }
+        .paper-fold:focus-visible { fill: var(--accent); fill-opacity: .12; }
+        /* A sheet of the page as it is printed (paperview.mjs): one to a sheet of paper. */
+        .paper-sheet { margin: 0 auto; break-after: page; break-inside: avoid; }
+        .paper-sheet:last-child { break-after: auto; }
+        @media screen { .paper-sheet { margin: 16px auto; box-shadow: 0 0 0 1px var(--rule); } }
         /* The controls of a page's program are drawn by the paper; a real one lies over each, unseen, to be moved or written in. */
         .paper-controls { position: absolute; left: 20px; top: 0; }
         .paper-control { position: absolute; box-sizing: border-box; margin: 0; padding: 0 0 0 2px; border: 0; outline: 0; background: none; color: transparent; caret-color: var(--ink); font: 400 19px/30px 'Paper Handlee-Regular', 'Handlee', cursive; -webkit-appearance: none; appearance: none; }
@@ -1131,6 +1137,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-BHE3YFNC.js"></script>
+    <script type="module" src="./index-XIWKO5VD.js"></script>
 </body>
 </html>
