@@ -6,7 +6,8 @@
 #   python3 tools/emoji_sbix.py NotoColorEmoji.ttf www/noto-emoji/pieces.tsv www/noto-emoji 136
 #
 # NotoColorEmoji.ttf is the bitmap font of github.com/googlefonts/noto-emoji
-# (the one Linux distributions install); pieces.tsv lists the characters of
+# (2D/fonts/NotoColorEmoji.ttf), of the same release as the COLRv1 pieces, or
+# the two show different drawings; pieces.tsv lists the characters of
 # each piece; 136 is the width of the pictures, which is their own.
 import sys, io, os
 from fontTools.ttLib import TTFont, newTable
