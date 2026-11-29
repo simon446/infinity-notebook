@@ -117,6 +117,24 @@ export function lay(markdown, width) {
     }
 }
 
+/**
+ * The fonts a page may be written in, in the order its marks number them:
+ * each is the file www/type/<name>.ttf.
+ * @returns {string}
+ */
+export function fonts() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.fonts();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
 async function __wbg_load(module, imports) {
     if (typeof Response === 'function' && module instanceof Response) {
         if (typeof WebAssembly.instantiateStreaming === 'function') {
