@@ -25,6 +25,16 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handlee&display=swap">
 
     <style>
+        /* The fonts the notebook's own paper lays a page out with (../paper): the very files it measures. */
+        @font-face { font-family: 'Paper Hand'; src: url(./type/Handlee-Regular.ttf) format('truetype'); }
+        @font-face { font-family: 'Paper Mono'; src: url(./type/ComicMono.ttf) format('truetype'); }
+        @font-face { font-family: 'Paper Mono Bold'; src: url(./type/ComicMono-Bold.ttf) format('truetype'); }
+        @font-face { font-family: 'Paper Relief'; src: url(./type/ComicRelief-Regular.ttf) format('truetype'); }
+        @font-face { font-family: 'Paper Relief Bold'; src: url(./type/ComicRelief-Bold.ttf) format('truetype'); }
+        .paperview { display: block; overflow: visible; }
+        .paperview text { white-space: pre; font-kerning: none; font-variant-ligatures: none; text-rendering: geometricPrecision; }
+        .papered #content { display: none; }
+        #paperview { max-width: 661px; margin: 0 auto; padding: 0 20px calc(4 * var(--line)); }
         @font-face { font-family: 'Comic Mono'; font-weight: normal; font-display: swap; src: url(./fonts/ComicMono.ttf) format('truetype'); }
         @font-face { font-family: 'Comic Relief'; font-display: swap; src: url(./fonts/ComicRelief-Regular.woff2) format('woff2'); }
         @font-face { font-family: 'Comic Mono'; font-weight: bold; font-display: swap; src: url(./fonts/ComicMono-Bold.ttf) format('truetype'); }
@@ -1079,6 +1089,7 @@
         </header>
         <div id="sheet" class="sheet">
             <article id="content" class="content reading"></article>
+            <div id="paperview" hidden></div>
             <div id="source" class="content source" role="textbox" aria-multiline="true" aria-label="Page text, as Markdown" spellcheck="false"></div>
         </div>
         <aside id="note" class="note" role="status" aria-live="polite" hidden>
@@ -1118,6 +1129,6 @@
             <ul id="visited-list"></ul>
         </section>
     </dialog>
-    <script type="module" src="./index-B5CBZ643.js"></script>
+    <script type="module" src="./index-SX7RW5UF.js"></script>
 </body>
 </html>
