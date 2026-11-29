@@ -10,6 +10,10 @@
 // A page can come from anywhere (any link, any page number), so its program
 // is run where it can reach nothing: in a worker inside a frame that has no
 // origin, no network and no storage, and that is stopped if it takes long.
+//
+// Moving a control does not run the whole page again: the worker
+// (compute-worker.js) remembers how everything was after each block, and
+// runs on from the block that asked for the control.
 
 import { dress, patchBlocks } from "./extras.mjs";
 import { markdownIt } from "./markdown.mjs";
@@ -43,13 +47,12 @@ onmessage = (event) => {
     // workers that are not: so it is written into the worker, without what
     // makes it a module.)
     const loader = asked.loader.replace(/export default [^;]*;/, "").replace("export async function loadMicroPython", "async function loadMicroPython")
-      .split("import.meta.url").join("self.location.href");
+      .split("import.meta.url").join("self.location.href")
+      // (and it is made to hand out the interpreter's memory itself, which the worker marks pieces of)
+      .replace("wasmMemory=wasmExports.memory", "wasmMemory=Module.memoryItself=wasmExports.memory");
     const code = '(async () => {' + loader + ';\\n' +
-      'const python = await loadMicroPython({ url: "' + wasm + '", heapsize: 16 * 1024 * 1024, stdout() {}, stderr() {} });' +
-      'python.runPython(' + JSON.stringify(asked.prelude) + ');' +
-      'onmessage = (event) => { try { python.globals.set("__payload", event.data.payload); python.runPython("__result = __run(__payload)");' +
-      ' postMessage({ id: event.data.id, result: python.globals.get("__result") }); } catch (problem) { postMessage({ id: event.data.id, failed: String(problem) }); } };' +
-      'postMessage({ ready: true }); })();';
+      'const WASM = "' + wasm + '"; const PRELUDE = ' + JSON.stringify(asked.prelude) + ';\\n' +
+      asked.worker + '\\n})();';
     made = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
     start();
     return;
@@ -73,10 +76,11 @@ const waiting = new Map();
 function sandbox() {
   starting ??= (async () => {
     const file = (name) => fetch(new URL(`./micropython/${name}`, document.baseURI));
-    const [loader, wasm, prelude] = await Promise.all([
+    const [loader, wasm, prelude, worker] = await Promise.all([
       file("micropython.mjs").then((got) => got.text()),
       file("micropython.wasm").then((got) => got.arrayBuffer()),
       file("compute.py").then((got) => got.text()),
+      file("compute-worker.js").then((got) => got.text()),
     ]);
     frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
@@ -97,7 +101,7 @@ function sandbox() {
     });
     document.body.append(frame);
     await loaded;
-    frame.contentWindow.postMessage({ loader, wasm, prelude }, "*");
+    frame.contentWindow.postMessage({ loader, wasm, prelude, worker }, "*");
     await ready;
   })();
   return starting;

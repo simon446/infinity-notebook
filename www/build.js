@@ -25,7 +25,7 @@ async function build() {
 
   // What runs a page's Python: MicroPython, and what it is run by.
   for (const file of ["micropython.mjs", "micropython.wasm"]) copy(path.join("node_modules", "@micropython", "micropython-webassembly-pyscript", file), path.join("micropython", file));
-  copy("compute.py", path.join("micropython", "compute.py"));
+  for (const file of ["compute.py", "compute-worker.js"]) copy(file, path.join("micropython", file));
 
   // The hand that math is written in.
   copy(path.join("comic-relief", "ComicRelief-Regular.woff2"), path.join("fonts", "ComicRelief-Regular.woff2"));
