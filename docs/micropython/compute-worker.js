@@ -116,15 +116,9 @@ onmessage = (event) => {
     done.length = from;
     putBack(from === 0 ? start : done[from - 1].after);
     const began = performance.now();
-    // (a number made of the program up to and with each block, for its chance: see compute.py)
-    let seed = 2166136261;
-    const seeds = cells.map((source) => {
-      for (const letter of `${source}\u0000`) seed = Math.imul(seed ^ letter.codePointAt(0), 16777619) >>> 0;
-      return seed;
-    });
     for (let cell = from; cell < cells.length; cell++) {
       known = undefined; // (the block changes the memory)
-      const answer = call("__cell", { source: cells[cell], values, cell, seed: seeds[cell] });
+      const answer = call("__cell", { source: cells[cell], values, cell });
       const after = careful ? picture(cell === 0 ? start : done[cell - 1].after) : undefined;
       if (after) known = after;
       done.push({ source: cells[cell], answer, after });

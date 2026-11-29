@@ -215,11 +215,22 @@ for _name in ("pi", "e", "sqrt", "sin", "cos", "tan", "floor", "ceil", "log", "e
     _API[_name] = getattr(math, _name)
 
 
+# Where chance starts in every notebook page: a number drawn once, at random,
+# when this was written. A page's random numbers are so the same every time
+# it is opened. A page that wants others starts with random.seed(...).
+_SEED = 3345539401
+
+
 def __begin():
-    """A page's program starts here: with nothing of its own yet."""
+    """A page's program starts here: with nothing of its own yet, and chance at its start."""
     global space, _count
     space = dict(_API)
     _count = 0
+    try:
+        import random
+        random.seed(_SEED)
+    except Exception:
+        pass
 
 
 def __cell(payload):
@@ -227,14 +238,6 @@ def __cell(payload):
     global out, _positions, _cell
     asked = json.loads(payload)
     _positions, _cell = asked["values"], asked["cell"]
-    # Chance is the same every time the page is opened, and its own for
-    # every program: each block starts from a number made of the program
-    # up to and with that block.
-    try:
-        import random
-        random.seed(asked["seed"])
-    except Exception:
-        pass
     out, error = [], None
     printed[:] = []
     drawn[:] = []
