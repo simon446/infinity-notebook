@@ -117,6 +117,18 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str) -> Vec<u8> 
                     Item::Fill { x, y, width, height, color } => {
                         writeln!(out, "{} rg {} {} {} {} re f", colour(color), number(x), number(y), number(width), number(height)).unwrap();
                     }
+                    Item::Stroke { steps, width, color, dashed } => {
+                        write!(out, "q {} RG {} w 1 J 1 j{}", colour(color), number(width), if dashed { " [3 4] 0 d" } else { "" }).unwrap();
+                        for step in steps {
+                            match step {
+                                Step::Move(x, y) => write!(out, " {} {} m", fine(x), fine(y)).unwrap(),
+                                Step::Line(x, y) => write!(out, " {} {} l", fine(x), fine(y)).unwrap(),
+                                Step::Curve(x1, y1, x2, y2, x, y) => write!(out, " {} {} {} {} {} {} c", fine(x1), fine(y1), fine(x2), fine(y2), fine(x), fine(y)).unwrap(),
+                                Step::Close => out.push_str(" h"),
+                            }
+                        }
+                        out.push_str(" S Q\n");
+                    }
                     Item::Shape { steps, clip, color } => {
                         out.push_str("q ");
                         if let Some((x, y, width, height)) = clip {

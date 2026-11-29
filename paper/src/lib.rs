@@ -1,6 +1,7 @@
 //! The paper of the Infinity Notebook: a page's Markdown laid out on ruled
 //! sheets and written as a PDF, the same bytes wherever and whenever.
 
+pub mod diagram;
 pub mod doc;
 pub mod draw;
 pub mod font;
@@ -28,7 +29,7 @@ pub fn lay(markdown: &str, width: f64) -> String {
     use std::fmt::Write as _;
     let fonts = font::Fonts::new();
     let page = doc::read(markdown);
-    let theme = draw::Theme { ink: Color(0, 0, 0), faded: Color(1, 1, 1), rule: Color(2, 2, 2), accent: Color(3, 3, 3) };
+    let theme = draw::Theme { ink: Color(0, 0, 0), faded: Color(1, 1, 1), rule: Color(2, 2, 2), accent: Color(3, 3, 3), paper: Color(4, 4, 4) };
     let rows = layout::lay(&page, &fonts, theme, width);
     let n = |value: f64| -> String {
         let hundredths = (value * 100.0).round() / 100.0;
@@ -69,6 +70,18 @@ pub fn lay(markdown: &str, width: f64) -> String {
                         at += pitch.unwrap_or_else(|| fonts.advance(*font, *glyph) * size);
                     }
                     out.push_str("]]");
+                }
+                Item::Stroke { steps, width, color, dashed } => {
+                    let mut path = String::new();
+                    for step in steps {
+                        match step {
+                            draw::Step::Move(x, y) => write!(path, "M{} {}", n(*x), n(*y)).unwrap(),
+                            draw::Step::Line(x, y) => write!(path, "L{} {}", n(*x), n(*y)).unwrap(),
+                            draw::Step::Curve(x1, y1, x2, y2, x, y) => write!(path, "C{} {} {} {} {} {}", n(*x1), n(*y1), n(*x2), n(*y2), n(*x), n(*y)).unwrap(),
+                            draw::Step::Close => path.push('Z'),
+                        }
+                    }
+                    write!(out, "[\"s\",{},{},{},{}]", quoted(&path), n(*width), color.0, *dashed as u8).unwrap();
                 }
                 Item::Shape { steps, clip, color } => {
                     let mut path = String::new();

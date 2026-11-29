@@ -12,10 +12,11 @@ pub struct Theme {
     pub faded: Color,
     pub rule: Color,
     pub accent: Color,
+    pub paper: Color,
 }
 
 impl Theme {
-    pub const PAPER: Theme = Theme { ink: Color(0, 0, 0), faded: Color(0x44, 0x44, 0x44), rule: Color(0xb9, 0xc3, 0xd2), accent: Color(0, 0, 0) };
+    pub const PAPER: Theme = Theme { ink: Color(0, 0, 0), faded: Color(0x44, 0x44, 0x44), rule: Color(0xb9, 0xc3, 0xd2), accent: Color(0, 0, 0), paper: Color(255, 255, 255) };
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +25,26 @@ pub enum Step {
     Line(f64, f64),
     Curve(f64, f64, f64, f64, f64, f64),
     Close,
+}
+
+impl Step {
+    pub fn shift(&mut self, by_x: f64, by_y: f64) {
+        match self {
+            Step::Move(x, y) | Step::Line(x, y) => {
+                *x += by_x;
+                *y += by_y;
+            }
+            Step::Curve(x1, y1, x2, y2, x, y) => {
+                *x1 += by_x;
+                *x2 += by_x;
+                *x += by_x;
+                *y1 += by_y;
+                *y2 += by_y;
+                *y += by_y;
+            }
+            Step::Close => {}
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +68,8 @@ pub enum Item {
     Fill { x: f64, y: f64, width: f64, height: f64, color: Color },
     /// An outline, filled; what of it is outside `clip` (x, y, width, height) is not drawn.
     Shape { steps: Vec<Step>, clip: Option<(f64, f64, f64, f64)>, color: Color },
+    /// A line drawn along an outline.
+    Stroke { steps: Vec<Step>, width: f64, color: Color, dashed: bool },
     Link { x: f64, y: f64, width: f64, height: f64, to: String },
 }
 
@@ -56,6 +79,11 @@ impl Item {
             Item::Glyphs { x, y, .. } | Item::Fill { x, y, .. } | Item::Link { x, y, .. } => {
                 *x += by_x;
                 *y += by_y;
+            }
+            Item::Stroke { steps, .. } => {
+                for step in steps.iter_mut() {
+                    step.shift(by_x, by_y);
+                }
             }
             Item::Shape { steps, clip, .. } => {
                 for step in steps.iter_mut() {

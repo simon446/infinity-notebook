@@ -112,6 +112,17 @@ impl<'a> Layout<'a> {
                 vec![Row { lines: 1, items: vec![line], blank: false, keep: false }]
             }
             Block::Table { sides, head, rows } => self.table(sides, head, rows, width),
+            Block::Code { language, text } if language == "mermaid" => match crate::diagram::draw(text, self.fonts, self.theme) {
+                Some(drawing) => {
+                    // As it is drawn, or smaller to go on the page; in the middle, on whole lines.
+                    let scale = (width / drawing.width).min(1.0);
+                    let (wide, tall) = (drawing.width * scale, drawing.height * scale);
+                    let lines = ((tall + 10.0) / LINE).ceil().max(1.0) as u32;
+                    let items = drawing.placed(scale, (width - wide) / 2.0, (lines as f64 * LINE - tall) / 2.0);
+                    vec![Row { lines, items, blank: false, keep: false }]
+                }
+                None => self.code(text, width),
+            },
             Block::Code { text, .. } => self.code(text, width),
             Block::Math(source) => self.code(source, width),
             Block::Quote { kind, blocks } => {

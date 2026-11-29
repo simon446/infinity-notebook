@@ -8,7 +8,7 @@ import init, * as paper from "./paper-pkg/infinity_paper.js";
 const SVG = "http://www.w3.org/2000/svg";
 const LINE = 30;
 // (the colours a mark is for, as the engine numbers them)
-const COLOURS = ["var(--ink)", "var(--faded-ink)", "var(--rule)", "var(--accent)"];
+const COLOURS = ["var(--ink)", "var(--faded-ink)", "var(--rule)", "var(--accent)", "var(--paper)"];
 // The fonts, as the engine numbers them: the very files it measures, each
 // fetched when something is first written in it.
 let FONTS = [];
@@ -58,6 +58,11 @@ export function draw(holder, markdown, width) {
       } else if (kind === "f") {
         const [, x, y, wide, high, colour] = item;
         row.append(make("rect", { x, y, width: wide, height: high, fill: COLOURS[colour] }));
+      } else if (kind === "s") {
+        const [, path, wide, colour, dashed] = item;
+        const stroke = make("path", { d: path, fill: "none", stroke: COLOURS[colour], "stroke-width": wide, "stroke-linecap": "round", "stroke-linejoin": "round" });
+        if (dashed) stroke.setAttribute("stroke-dasharray", "3 4");
+        row.append(stroke);
       } else if (kind === "p") {
         const [, path, clip, colour] = item;
         const shape = make("path", { d: path, fill: COLOURS[colour] });
