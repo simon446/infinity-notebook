@@ -89,3 +89,17 @@ fn a_section_folds_on_a_screen_and_is_open_on_paper() {
     page.unfold(vec!["0:More".to_string()]);
     assert!(said(page.rows(600.0)).contains("Inside"));
 }
+
+#[test]
+fn formulas_in_what_a_program_showed_are_set_too() {
+    use infinity_paper_marks::{encode, Drawing, Ink, Mark};
+    let mut page = infinity_paper::Page::read("$x$\n\n```python run\nshow('$a^2$')\n```\n");
+    assert_eq!(page.formulas(), ["ix"], "before the program has answered, only the page's own");
+    page.take_answer(r#"{"cells": [{"out": [{"kind": "markdown", "text": "It is $a^2$ and $x$."}]}], "values": []}"#).unwrap();
+    assert_eq!(page.formulas(), ["ix", "ia^2"], "each once, the page's own first");
+    let set = Drawing { width: 20.0, height: 10.0, depth: 2.0, marks: vec![Mark::Fill { x: 0.0, y: -10.0, width: 20.0, height: 12.0, ink: Ink::Rgb(1, 2, 3) }] };
+    page.take_formula("ia^2", &encode(&set)).unwrap();
+    let rows = page.rows(661.0);
+    let drawn = rows.iter().flat_map(|row| &row.items).any(|item| matches!(item, Item::Fill { ink: Ink::Rgb(1, 2, 3), .. }));
+    assert!(drawn, "the formula is drawn where the program showed it");
+}

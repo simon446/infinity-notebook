@@ -155,6 +155,13 @@ export async function read(markdown) {
     ]);
     last = { markdown, formulas, set, drawn, answer };
     hand(page, last);
+    // (what the program showed can have formulas of its own: known only now that it has answered)
+    const more = page.formulas().filter((key) => !formulas.includes(key));
+    if (more.length) {
+      const made = await makeAll("math", more, (maker, key) => maker.formula(key.slice(1), key[0] === "d"));
+      last = { markdown, formulas: [...formulas, ...more], set: [...set, ...made], drawn, answer };
+      hand(page, last);
+    }
     page.unfold([...opened]);
     return page;
   } catch (problem) {
@@ -164,6 +171,9 @@ export async function read(markdown) {
 }
 
 // ------------------------------------------------------------ the screen
+
+// (how many boxes that clip have been made: each needs a name of its own)
+let clips = 0;
 
 /** A row of the page as a picture: its marks, drawn. */
 function drawn(marks) {
@@ -204,7 +214,14 @@ function drawn(marks) {
       row.append(stroke);
     } else if (mark.is === "shape") {
       const shape = make("path", { d: mark.path, fill: colour(mark.ink) });
-      if (mark.clip) shape.setAttribute("style", `clip-path: xywh(${mark.clip.map((value) => `${value}px`).join(" ")})`);
+      if (mark.clip) {
+        // (only what is inside the box shows: the box is in the row's own measure, as the shape is)
+        const [x, y, width, height] = mark.clip;
+        const box = make("clipPath", { id: `paper-clip-${clips += 1}` });
+        box.append(make("rect", { x, y, width, height }));
+        shape.setAttribute("clip-path", `url(#${box.id})`);
+        row.append(box);
+      }
       row.append(shape);
     } else if (mark.is === "picture") {
       row.append(make("image", { x: mark.x, y: mark.y, width: mark.width, height: mark.height, href: new URL(`./emoji/${mark.name}.png`, document.baseURI).href }));

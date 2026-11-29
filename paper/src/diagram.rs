@@ -18,7 +18,7 @@ pub fn items(drawing: &Drawing, fonts: &Fonts) -> Vec<Item> {
                 let font = Font::named(font).unwrap_or(Font::Hand);
                 let glyphs: Vec<u16> = text.chars().map(|character| fonts.pick(&[font], character).1).collect();
                 let width = glyphs.iter().map(|glyph| fonts.advance(font, *glyph) * size).sum();
-                Item::Glyphs { x: *x, y: *y, font, size: *size, ink: *ink, bold: *bold, slant: false, pitch: None, glyphs, text: text.clone(), width }
+                Item::Glyphs { x: *x, y: *y, font, size: *size, ink: *ink, bold: *bold, slant: false, pitch: None, glyphs, text: text.clone(), width, kerns: Vec::new() }
             }
             Mark::Fill { x, y, width, height, ink } => Item::Fill { x: *x, y: *y, width: *width, height: *height, ink: *ink },
             Mark::Line { x1, y1, x2, y2, width, ink } => Item::Line { x1: *x1, y1: *y1, x2: *x2, y2: *y2, width: *width, ink: *ink },
@@ -35,7 +35,7 @@ pub fn inked(items: Vec<Item>, ink: Ink) -> Vec<Item> {
     items
         .into_iter()
         .map(|item| match item {
-            Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, width } => Item::Glyphs { x, y, font, size, ink: swap(ink), bold, slant, pitch, glyphs, text, width },
+            Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, width, kerns } => Item::Glyphs { x, y, font, size, ink: swap(ink), bold, slant, pitch, glyphs, text, width, kerns },
             Item::Fill { x, y, width, height, ink } => Item::Fill { x, y, width, height, ink: swap(ink) },
             Item::Line { x1, y1, x2, y2, width, ink } => Item::Line { x1, y1, x2, y2, width, ink: swap(ink) },
             Item::Shape { steps, clip, ink } => Item::Shape { steps, clip, ink: swap(ink) },

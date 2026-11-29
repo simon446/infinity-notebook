@@ -119,7 +119,7 @@ pub fn draw(text: &str, fonts: &Fonts, ink: Ink) -> (Vec<Item>, f64, f64) {
                         to += 1;
                     }
                     let wide: f64 = picked[from..to].iter().map(|(_, glyph, _)| fonts.advance(font, *glyph) * TEXT).sum();
-                    items.push(Item::Glyphs { x: at, y: foot, font, size: TEXT, ink, bold: false, slant: false, pitch: None, glyphs: picked[from..to].iter().map(|sign| sign.1).collect(), text: picked[from..to].iter().map(|sign| sign.2).collect(), width: wide });
+                    items.push(Item::Glyphs { x: at, y: foot, font, size: TEXT, ink, bold: false, slant: false, pitch: None, glyphs: picked[from..to].iter().map(|sign| sign.1).collect(), text: picked[from..to].iter().map(|sign| sign.2).collect(), width: wide, kerns: Vec::new() });
                     at += wide;
                     from = to;
                 }

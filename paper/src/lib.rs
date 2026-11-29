@@ -100,8 +100,23 @@ impl Page {
     /// The page's formulas, each once: a letter (d: on lines of its own,
     /// i: in a line) and then the formula as written. Each is set by
     /// paper/math and handed back with `give_formula`.
+    ///
+    /// What the page's program showed can have formulas too: once it has
+    /// answered (`give_answer`), they are here as well, after the page's own.
     pub fn formulas(&self) -> Vec<String> {
-        doc::formulas(&self.markdown)
+        let mut all = doc::formulas(&self.markdown);
+        for cell in &self.handed.answer.cells {
+            for out in &cell.out {
+                if let program::Out::Markdown { text } = out {
+                    for key in doc::formulas(text) {
+                        if !all.contains(&key) {
+                            all.push(key);
+                        }
+                    }
+                }
+            }
+        }
+        all
     }
 
     /// The page's program, as JSON ({cells, exprs}: the code of its blocks,

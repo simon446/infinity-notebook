@@ -68,6 +68,8 @@ pub enum Item {
         glyphs: Vec<u16>,
         text: String,
         width: f64,
+        /// how much further on (or, less than nothing, closer) each glyph's follower stands than the glyph's own width says; empty if none does
+        kerns: Vec<f64>,
     },
     Line { x1: f64, y1: f64, x2: f64, y2: f64, width: f64, ink: Ink },
     Fill { x: f64, y: f64, width: f64, height: f64, ink: Ink },
@@ -112,9 +114,9 @@ impl Item {
         let at = |x: f64, y: f64| (x * scale + by_x, y * scale + by_y);
         let steps = |steps: Vec<Step>| steps.into_iter().map(|step| placed_step(step, scale, by_x, by_y)).collect::<Vec<_>>();
         match self {
-            Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, width } => {
+            Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, width, kerns } => {
                 let (x, y) = at(x, y);
-                Item::Glyphs { x, y, font, size: size * scale, ink, bold, slant, pitch: pitch.map(|pitch| pitch * scale), glyphs, text, width: width * scale }
+                Item::Glyphs { x, y, font, size: size * scale, ink, bold, slant, pitch: pitch.map(|pitch| pitch * scale), glyphs, text, width: width * scale, kerns: kerns.into_iter().map(|kern| kern * scale).collect() }
             }
             Item::Line { x1, y1, x2, y2, width, ink } => {
                 let ((x1, y1), (x2, y2)) = (at(x1, y1), at(x2, y2));

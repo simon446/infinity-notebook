@@ -111,6 +111,32 @@ impl Fonts {
         (fonts[0], 0)
     }
 
+    /// How much closer (less than nothing) or further apart two glyphs that
+    /// follow each other stand than their widths say, for writing of size 1:
+    /// what the font says of the pair (its kerning), as a browser applies it.
+    pub fn kern(&self, font: Font, left: u16, right: u16) -> f64 {
+        use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
+        let face = self.face(font);
+        let Some(table) = face.tables().gpos else { return 0.0 };
+        let (left, right) = (GlyphId(left), GlyphId(right));
+        for feature in table.features.into_iter().filter(|feature| feature.tag == ttf_parser::Tag::from_bytes(b"kern")) {
+            for index in feature.lookup_indices {
+                let Some(lookup) = table.lookups.get(index) else { continue };
+                for subtable in lookup.subtables.into_iter::<PositioningSubtable>() {
+                    let PositioningSubtable::Pair(pair) = subtable else { continue };
+                    let found = match pair {
+                        PairAdjustment::Format1 { coverage, sets } => coverage.get(left).and_then(|place| sets.get(place)).and_then(|set| set.get(right)),
+                        PairAdjustment::Format2 { coverage, classes, matrix } => coverage.get(left).and_then(|_| matrix.get((classes.0.get(left), classes.1.get(right)))),
+                    };
+                    if let Some((first, _)) = found {
+                        return first.x_advance as f64 / face.units_per_em() as f64;
+                    }
+                }
+            }
+        }
+        0.0
+    }
+
     /// How far a glyph moves the pen, for writing of size 1.
     pub fn advance(&self, font: Font, glyph: u16) -> f64 {
         let face = self.face(font);

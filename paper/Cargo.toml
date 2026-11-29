@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 # same page is then the same PDF, byte for byte, wherever it is made.
 [dependencies]
 wasm-bindgen = "=0.2.100"
-ttf-parser = { version = "=0.25.1", default-features = false, features = ["std"] }
+ttf-parser = { version = "=0.25.1", default-features = false, features = ["std", "opentype-layout"] }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 miniz_oxide = "=0.8.9"
 # What the modules hand each other (the marks of a formula, a diagram), defined once for all of them.

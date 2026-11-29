@@ -59,6 +59,13 @@ struct Sign {
     mark: Option<Rc<Vec<Item>>>,
 }
 
+impl Sign {
+    /// Whether another sign is written in the same run as this one: the same font and look.
+    fn same(&self, other: &Sign) -> bool {
+        self.mark.is_none() && other.mark.is_none() && self.font == other.font && self.size == other.size && self.ink == other.ink && self.bold == other.bold && self.slant == other.slant && self.strike == other.strike && self.link == other.link
+    }
+}
+
 /// What a page is handed besides itself: what other modules, and the page's
 /// program, have made of parts of it.
 #[derive(Default)]
@@ -381,7 +388,7 @@ impl<'a> Layout<'a> {
                     let text = number.to_string();
                     let glyphs: Vec<u16> = text.chars().map(|character| self.fonts.pick(&WRITING, character).1).collect();
                     let wide: f64 = glyphs.iter().map(|glyph| self.fonts.advance(Font::Hand, *glyph) * size).sum();
-                    let raised = Item::Glyphs { x: 1.0, y: -hand.size * 0.42, font: Font::Hand, size, ink: Ink::Accent, bold: false, slant: false, pitch: None, glyphs, text, width: wide };
+                    let raised = Item::Glyphs { x: 1.0, y: -hand.size * 0.42, font: Font::Hand, size, ink: Ink::Accent, bold: false, slant: false, pitch: None, glyphs, text, width: wide, kerns: Vec::new() };
                     signs.push(Sign { character: '\u{fffc}', font: Font::Hand, glyph: 0, advance: wide + 2.0, size: hand.size, ink: hand.ink, bold: false, slant: false, strike: false, link: None, ends: false, mark: Some(Rc::new(vec![raised])) });
                     continue;
                 }
@@ -463,6 +470,15 @@ impl<'a> Layout<'a> {
                 });
             }
         }
+        // Letters of one run stand as close as their font says the pair should (kerning):
+        // each sign's advance takes what is between it and its follower.
+        for index in 1..signs.len() {
+            let (left, right) = (&signs[index - 1], &signs[index]);
+            if left.same(right) {
+                let kern = self.fonts.kern(left.font, left.glyph, right.glyph) * left.size;
+                signs[index - 1].advance += kern;
+            }
+        }
         signs
     }
 
@@ -527,7 +543,7 @@ impl<'a> Layout<'a> {
                 index += 1;
                 continue;
             }
-            let same = |sign: &Sign| sign.mark.is_none() && sign.font == first.font && sign.size == first.size && sign.ink == first.ink && sign.bold == first.bold && sign.slant == first.slant && sign.strike == first.strike && sign.link == first.link;
+            let same = |sign: &Sign| first.same(sign);
             let mut end = index;
             let mut wide = 0.0;
             while end < signs.len() && same(&signs[end]) {
@@ -547,6 +563,11 @@ impl<'a> Layout<'a> {
                 glyphs: run.iter().map(|sign| sign.glyph).collect(),
                 text: run.iter().map(|sign| sign.character).collect(),
                 width: wide,
+                kerns: {
+                    // (what of each advance is not the glyph's own width; none, for most writing)
+                    let kerns: Vec<f64> = run.iter().map(|sign| sign.advance - self.fonts.advance(sign.font, sign.glyph) * sign.size).collect();
+                    if kerns.iter().all(|kern| *kern == 0.0) { Vec::new() } else { kerns }
+                },
             });
             if first.strike {
                 let through = y - first.size * 0.28;
@@ -693,6 +714,7 @@ impl<'a> Layout<'a> {
                         glyphs,
                         text: cells[from..to].iter().map(|cell| cell.0).collect(),
                         width: (to - from) as f64 * CELL,
+                        kerns: Vec::new(),
                     });
                     from = to;
                 }
@@ -745,9 +767,9 @@ impl<'a> Layout<'a> {
                 match out {
                     Out::Text { text } => parts.push(said(text, WORKED)),
                     Out::Markdown { text } => {
-                        // (Markdown of its own: a table, a sketch, writing)
+                        // (Markdown of its own: a table, a sketch, writing, formulas: set as the page's own are)
                         let page = crate::doc::read(text);
-                        let handed = Handed::default();
+                        let handed = Handed { formulas: self.handed.formulas.clone(), ..Handed::default() };
                         let inner = Layout { fonts: self.fonts, width, links: &page.links, handed: &handed, drawn: std::cell::Cell::new(0), ran: std::cell::Cell::new(0), folds: std::cell::Cell::new(0), noted: std::cell::RefCell::new(Vec::new()) };
                         parts.push(inner.blocks(&page.blocks, width, false));
                     }

@@ -221,7 +221,7 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
                             writeln!(out, "q {} 0 0 {} {} {} cm /P{} Do Q", fine(width), fine(-height), fine(x), fine(y + height), number_of).unwrap();
                         }
                     }
-                    Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, .. } => {
+                    Item::Glyphs { x, y, font, size, ink, bold, slant, pitch, glyphs, text, kerns, .. } => {
                         let _ = &text;
                         write!(out, "BT /F{} {} Tf {} rg ", font.index(), number(size), colour(theme.colour(ink))).unwrap();
                         if bold {
@@ -232,11 +232,25 @@ pub fn write(rows: &[Row], fonts: &Fonts, theme: Theme, title: &str, pictures: &
                             let own = glyphs.first().map_or(0.0, |glyph| fonts.advance(font, *glyph) * size);
                             write!(out, "{} Tc ", number(pitch - own)).unwrap();
                         }
-                        write!(out, "1 0 {} -1 {} {} Tm <", if slant { "0.2" } else { "0" }, number(x), number(y)).unwrap();
-                        for glyph in &glyphs {
-                            write!(out, "{:04X}", kept[&font].place(*glyph)).unwrap();
+                        write!(out, "1 0 {} -1 {} {} Tm ", if slant { "0.2" } else { "0" }, number(x), number(y)).unwrap();
+                        if kerns.is_empty() {
+                            out.push('<');
+                            for glyph in &glyphs {
+                                write!(out, "{:04X}", kept[&font].place(*glyph)).unwrap();
+                            }
+                            out.push_str("> Tj");
+                        } else {
+                            // (between glyphs, how much closer the next one stands: in thousandths of the writing's size, taken away)
+                            out.push_str("[<");
+                            for (index, glyph) in glyphs.iter().enumerate() {
+                                write!(out, "{:04X}", kept[&font].place(*glyph)).unwrap();
+                                let kern = kerns[index];
+                                if kern != 0.0 && index + 1 < glyphs.len() {
+                                    write!(out, "> {} <", number(-kern / size * 1000.0)).unwrap();
+                                }
+                            }
+                            out.push_str(">] TJ");
                         }
-                        out.push_str("> Tj");
                         if pitch.is_some() {
                             out.push_str(" 0 Tc");
                         }

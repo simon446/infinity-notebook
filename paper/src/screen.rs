@@ -76,13 +76,14 @@ pub fn write(rows: &[Row], fonts: &Fonts) -> String {
                 .items
                 .iter()
                 .map(|item| match item {
-                    Item::Glyphs { x, y, font, size, ink: colour, bold, slant, pitch, glyphs, text, .. } => {
+                    Item::Glyphs { x, y, font, size, ink: colour, bold, slant, pitch, glyphs, text, kerns, .. } => {
                         let mut place = 0.0;
                         let at = glyphs
                             .iter()
-                            .map(|glyph| {
+                            .enumerate()
+                            .map(|(index, glyph)| {
                                 let here = n(place);
-                                place += pitch.unwrap_or_else(|| fonts.advance(*font, *glyph) * size);
+                                place += pitch.unwrap_or_else(|| fonts.advance(*font, *glyph) * size) + kerns.get(index).copied().unwrap_or(0.0);
                                 here
                             })
                             .collect();
