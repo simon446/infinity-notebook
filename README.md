@@ -11,8 +11,9 @@ arithmetic coder (`src/coder.rs`) spends about `-log2(probability)` bits on it. 
 bits are the page number (the `#page=123...` in the URL), so text the model finds likely lands
 on low page numbers. The link button copies a shorter address for the same page, with the
 number written in base 64 (`#Kx9...`). A page may hold as much as
-fits in the largest QR code, about 23,000 bits of page number, which is several thousand
-characters of ordinary writing. (The QR code holds a link made for it, `HTTPS://HOST/#.123...`:
+fits in a short link of 2,000 characters, which is what a chat message commonly allows: about
+11,900 bits of page number, or several thousand characters of ordinary writing. Such a page
+also fits in a QR code. (The QR code holds a link made for it, `HTTPS://HOST/#.123...`:
 capitals and decimal digits take a QR code fewer bits than the short link's letters do.)
 
 A page can hold small drawings too. A sketch is a ```` ```sketch ```` block of plain text

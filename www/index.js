@@ -306,16 +306,19 @@ function showFormatting() {
     }
 }
 
-// A page holds what fits in a QR code: the largest there is, with the link
-// to the page written the way a QR code holds most of (see qr.mjs). The short
-// link to such a page is some 3900 characters: far below what browsers accept
-// in an address, but more than some chat messages allow.
+// A page holds what fits in a link that can be posted: the short link to it
+// (see shortLink) may be this long. 2000 characters is what a chat message
+// commonly allows (Discord's limit), and far below what browsers accept in an
+// address. Such a link also fits in a QR code, with room to spare.
+const MAX_LINK_LENGTH = 2000;
 // Longer than this cannot fit however predictable the text; not worth trying.
-const MAX_PAGE_LENGTH = 24000;
+const MAX_PAGE_LENGTH = 12000;
 
-/** The largest page number, in bits, whose link fits in a QR code. */
+/** The largest page number, in bits, whose short link is short enough (and fits in a QR code). */
 function maxPageBits() {
-    return qrCapacity(window.location.href.split('#')[0]);
+    const base = window.location.href.split('#')[0];
+    // (a character of a short link carries six bits)
+    return Math.min(6 * (MAX_LINK_LENGTH - base.length - 1), qrCapacity(base));
 }
 
 /**
