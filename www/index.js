@@ -409,10 +409,7 @@ function pageNumberFromHash() {
 function jumpTo(number) {
     // Compare with the URL, not `pageNumber`, which lags behind it for a
     // moment after every jump.
-    if (number === pageNumberFromHash()) const START_CALC = new URLSearchParams(location.search).has('calc');
-if (START_CALC) calculating = true;
-showPage();
-if (START_CALC) setCalculating(true);
+    if (number === pageNumberFromHash()) showPage();
     else window.location.hash = 'page=' + number;
 }
 
@@ -1119,10 +1116,7 @@ function openDraft(draft) {
     }
     letGoOfDraft();
     pendingDraft = draft;
-    if (draft.page === pageNumber) const START_CALC = new URLSearchParams(location.search).has('calc');
-if (START_CALC) calculating = true;
-showPage();
-if (START_CALC) setCalculating(true);
+    if (draft.page === pageNumber) showPage();
     else jumpTo(draft.page);
 }
 
