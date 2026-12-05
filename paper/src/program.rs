@@ -4,11 +4,17 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What is to be run: the code of the page's blocks, in order, and the
-/// values in its writing (what each is written as).
+fn no_math(flags: &[bool]) -> bool {
+    !flags.iter().any(|flag| *flag)
+}
+
+/// What is to be run: the code of the page's blocks, in order, which of them
+/// render as math, and the values in its writing (what each is written as).
 #[derive(Serialize, Clone, PartialEq, Debug, Default)]
 pub struct Program {
     pub cells: Vec<String>,
+    #[serde(default, skip_serializing_if = "no_math")]
+    pub math: Vec<bool>,
     pub exprs: Vec<String>,
 }
 

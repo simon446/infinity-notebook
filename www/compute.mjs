@@ -25,6 +25,9 @@ const { escapeHtml } = markdownIt.utils;
 
 const pages = new WeakMap(); // what is known of each page that computes
 
+/** Called whenever a page's program finishes running in ?old mode, with its live scope. */
+export const scoped = { call: () => {} };
+
 const CONTROL = /^\s*([A-Za-z_]\w*)\s*=\s*(?:slider|number|text|checkbox)\s*\(/gm;
 
 /** The row of a control: its name, the control, and for a slider where it is. */
@@ -73,6 +76,7 @@ function controlRow(spec, name, onChange) {
 /** Puts what a run answered on the page, touching only what differs from what is there. */
 function show(root, state, answer) {
   state.answer = answer;
+  scoped.call(answer.scope ?? null);
   const cells = [...root.querySelectorAll(".cell[data-cell]")];
   cells.forEach((cell, index) => {
     const got = answer.cells[index];
@@ -135,11 +139,13 @@ export function compute(root) {
       state.running = true;
       do {
         state.wanted = false;
-        const cells = [...root.querySelectorAll(".cell[data-cell]")].map((cell) => cell.dataset.source);
+        const cellNodes = [...root.querySelectorAll(".cell[data-cell]")];
+        const cells = cellNodes.map((cell) => cell.dataset.source);
+        const math = cellNodes.map((cell) => cell.dataset.math === "1");
         const exprs = [...root.querySelectorAll(".computed")].map((value) => value.dataset.expr);
         if (cells.length + exprs.length === 0) break;
         try {
-          show(root, state, await run({ cells, exprs, values: state.values }));
+          show(root, state, await run({ cells, math, exprs, values: state.values }));
         } catch (problem) {
           show(root, state, { controls: [], cells: cells.map(() => ({ out: [], error: problem.message })), values: exprs.map(() => ({ error: problem.message })) });
         }
@@ -151,15 +157,19 @@ export function compute(root) {
   // has been edited. The controls of the blocks before the first that
   // differs are the same controls, and stay where the reader put them;
   // those from there on start afresh.
-  const cells = [...root.querySelectorAll(".cell[data-cell]")].map((cell) => cell.dataset.source);
+  const cellNodes = [...root.querySelectorAll(".cell[data-cell]")];
+  const cells = cellNodes.map((cell) => cell.dataset.source);
+  const math = cellNodes.map((cell) => cell.dataset.math === "1");
   const before = state.cells ?? [];
+  const beforeMath = state.math ?? [];
   let same = 0;
-  while (same < cells.length && same < before.length && cells[same] === before[same]) same++;
+  while (same < cells.length && same < before.length && cells[same] === before[same] && math[same] === beforeMath[same]) same++;
   if (same < before.length || cells.length !== before.length) {
     const kept = (state.answer?.controls ?? []).filter((control) => control.cell < same).length;
     state.values = state.values.slice(0, kept);
   }
   state.cells = cells;
+  state.math = math;
   // What was there before the page was rendered again goes straight back,
   // so that nothing blinks while the program runs.
   for (const value of root.querySelectorAll(".computed")) {

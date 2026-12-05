@@ -130,19 +130,34 @@ pub fn lay(page: &Page, fonts: &Fonts, width: f64, handed: &Handed) -> Vec<Row> 
 impl<'a> Layout<'a> {
     fn blocks(&self, blocks: &[Block], width: f64, tight: bool) -> Vec<Row> {
         let mut rows = Vec::new();
+        let mut prev_math = false;
         for block in blocks {
+            let is_math = matches!(block, Block::Program { math: true, .. });
             let made = self.block(block, width);
             // (a block that takes no room, as a part of the program that shows nothing, has no empty line before it either)
             if made.iter().all(|row| row.lines == 0) {
                 continue;
             }
             if !rows.is_empty() && !tight {
-                let mut gap = Row::blank();
+                let mut gap = if prev_math && is_math {
+                    // Subtle dashed hairline between consecutive calculator blocks, inside the blank line.
+                    let y = LINE / 2.0;
+                    let divider = Item::Stroke {
+                        steps: vec![Step::Move(10.0, y), Step::Line((width - 10.0).max(20.0), y)],
+                        width: 1.0,
+                        ink: Ink::Faded,
+                        dashed: true,
+                    };
+                    Row { lines: 1, items: vec![divider], blank: true, keep: false }
+                } else {
+                    Row::blank()
+                };
                 // (the empty line under a heading stays with it)
                 gap.keep = rows.last().map_or(false, |row: &Row| row.keep);
                 rows.push(gap);
             }
             rows.extend(made);
+            prev_math = is_math;
         }
         rows
     }
@@ -173,7 +188,7 @@ impl<'a> Layout<'a> {
             }
             Block::Table { sides, head, rows } => self.table(sides, head, rows, width),
             Block::Sketch(text) => self.sketch(text, width),
-            Block::Program { source, hide } => self.program(source, *hide, width),
+            Block::Program { source, hide, .. } => self.program(source, *hide, width),
             Block::Details { summary, blocks } => {
                 // Its heading, behind a small arrow: down when it is open, to the side when it is folded away.
                 let index = self.folds.get();

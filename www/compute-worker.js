@@ -100,12 +100,12 @@ const alike = (one, other) => (one ?? null) === (other ?? null);
 onmessage = (event) => {
   const { id, payload } = event.data;
   try {
-    const { cells, exprs, values } = JSON.parse(payload);
+    const { cells = [], math = [], exprs = [], values = [], preview, angleMode } = JSON.parse(payload);
     // Which is the first block that is not as it was run? The first whose
-    // source has changed, or that asked for a control moved since.
+    // source or mode has changed, or that asked for a control moved since.
     let changed = 0;
     let control = 0;
-    for (; changed < done.length && changed < cells.length && done[changed].source === cells[changed]; changed++) {
+    for (; changed < done.length && changed < cells.length && done[changed].source === cells[changed] && done[changed].math === Boolean(math[changed]); changed++) {
       const asked = done[changed].answer.controls.length;
       let moved = false;
       for (let index = control; index < control + asked; index++) moved ||= !alike(values[index], positions[index]);
@@ -123,18 +123,21 @@ onmessage = (event) => {
     for (let cell = from; cell < cells.length; cell++) {
       known = undefined; // (the block changes the memory)
       const began = performance.now();
-      const answer = call("__cell", { source: cells[cell], values, cell });
+      const isMath = Boolean(math[cell]);
+      const answer = call("__cell", { source: cells[cell], math: isMath, values, cell });
       since += performance.now() - began;
       let after;
       if (since > WORTH) {
         last = known = after = picture(last);
         since = 0;
       }
-      done.push({ source: cells[cell], answer, after });
+      done.push({ source: cells[cell], math: isMath, answer, after });
     }
     // The values in the writing are worked out last, and leave no trace.
     known = undefined;
     const worked = call("__values", exprs);
+    const scope = call("__scope", {});
+    const previewResult = preview !== undefined ? call("__preview", { source: preview, angleMode: angleMode ?? null }) : undefined;
     positions = values.slice();
     const kept = new Set(start);
     for (const { after } of done) for (const piece of after ?? []) kept.add(piece);
@@ -145,6 +148,8 @@ onmessage = (event) => {
         cells: done.map(({ answer }) => ({ out: answer.out, error: answer.error })),
         controls: done.flatMap(({ answer }) => answer.controls),
         values: worked,
+        scope,
+        preview: previewResult,
         ran: cells.length - from,
         kept: kept.size * PIECE,
       }),

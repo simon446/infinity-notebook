@@ -76,28 +76,37 @@ async function makeAll(name, keys, make) {
 // that has one. Where the reader has put the program's controls is kept
 // here, for as long as the blocks before a control stay as they are.
 const CONTROL = /^\s*([A-Za-z_]\w*)\s*=\s*(?:slider|number|text|checkbox)\s*\(/gm;
-const program = { cells: [], values: [], controls: [] };
+const program = { cells: [], math: [], values: [], controls: [], scope: null };
 let runner;
 /** Called when the reader moves a control: the page is to be drawn again. */
 export const changed = { call: () => {} };
+/** Called whenever a page's program finishes running, with its live scope (variables, functions, ans, angleMode). */
+export const scoped = { call: () => {} };
+
+export function currentProgram() {
+  return { cells: program.cells.slice(), math: program.math.slice(), values: program.values.slice(), scope: program.scope };
+}
 
 async function answered(asked) {
-  const { cells, exprs } = JSON.parse(asked);
+  const { cells, math = [], exprs } = JSON.parse(asked);
   // The controls of the blocks before the first that has changed stay where the reader put them.
   let same = 0;
-  while (same < cells.length && same < program.cells.length && cells[same] === program.cells[same]) same++;
+  while (same < cells.length && same < program.cells.length && cells[same] === program.cells[same] && Boolean(math[same]) === Boolean(program.math[same])) same++;
   if (same < program.cells.length || cells.length !== program.cells.length) {
     program.values = program.values.slice(0, program.controls.filter((control) => control.cell < same).length);
   }
   program.cells = cells;
+  program.math = math.map(Boolean);
   runner ??= import("./program.mjs");
   let answer;
   try {
-    answer = await (await runner).run({ cells, exprs, values: program.values });
+    answer = await (await runner).run({ cells, math: program.math, exprs, values: program.values });
   } catch (problem) {
     answer = { controls: [], cells: cells.map(() => ({ out: [], error: problem.message })), values: exprs.map(() => ({ error: problem.message })) };
   }
   program.controls = answer.controls;
+  program.scope = answer.scope ?? null;
+  scoped.call(program.scope);
   // As the paper reads it (../paper/src/program.rs): each block with its own controls, named.
   return JSON.stringify({
     cells: cells.map((source, index) => {
@@ -153,6 +162,14 @@ export async function read(markdown) {
       makeAll("diagrams", diagrams, (maker, source) => maker.diagram(source)),
       asked ? answered(asked) : null,
     ]);
+    if (!asked) {
+      program.cells = [];
+      program.math = [];
+      program.values = [];
+      program.controls = [];
+      program.scope = null;
+      scoped.call(null);
+    }
     last = { markdown, formulas, set, drawn, answer };
     hand(page, last);
     // (what the program showed can have formulas of its own: known only now that it has answered)

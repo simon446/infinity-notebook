@@ -20,6 +20,10 @@ const noteText = document.getElementById('note-text');
 const noteProgress = document.getElementById('note-progress');
 const noteAction = document.getElementById('note-action');
 const editButton = document.getElementById('edit');
+const calcButton = document.getElementById('calc');
+const barCalcButton = document.getElementById('bar-calc');
+const barEditButton = document.getElementById('bar-edit');
+const calculatorElement = document.getElementById('calculator');
 const findButton = document.getElementById('find');
 const viewButton = document.getElementById('view');
 const draftsButton = document.getElementById('drafts-button');
@@ -41,6 +45,14 @@ let written = "";        // the Markdown last put on the page
 let searchMode = false;  // the page was edited and can be searched for
 let busy = false;        // a page is being read or searched for
 let editing = false;     // the page can be written on, and its tools are out
+let calculating = false; // calculator mode: view mode with the calculator panel docked
+let calculator;          // the mounted calculator UI, once opened
+let calculatorLoading;
+let latestScope = null;  // latest live MicroPython scope (variables, functions, ans, angleMode)
+let getProgramState = () => ({ cells: [], math: [], values: [], scope: latestScope });
+let redrawPaper = () => {};
+let pendingScrollBottom = false;
+let autoJob = {};        // background auto-find job while in Calculator Mode
 let job = {};            // the work for the current page
 let justFound;           // the page number a search just led to
 let lostEnd = "";        // what that search could not fit on the page
@@ -382,11 +394,13 @@ function jumpTo(number) {
 }
 
 /**
- * A page is for reading until the pencil is pressed. Then it can be written
- * on, and the page number, the page flipping and the formatting come out.
+ * A page is for reading until the pencil or calculator is pressed.
+ * - Edit mode shows Markdown source and formatting tools.
+ * - Calculator mode keeps the rendered view visible and docks the calculator UI.
  */
 function setEditing(value) {
     editing = value;
+    if (editing && calculating) setCalculating(false);
     document.body.classList.toggle('editing', editing);
     syncEditable();
     if (editing) {
@@ -394,7 +408,154 @@ function setEditing(value) {
         return;
     }
     editor.render();
-    if (!busy) hideNote();
+    redrawPaper();
+    if (!busy && !calculating) hideNote();
+}
+
+function scrollPageToBottom() {
+    requestAnimationFrame(() => {
+        const target = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        window.scrollTo({ top: target, behavior: 'smooth' });
+    });
+}
+
+function cancelAutoFind() {
+    if (autoJob.active) {
+        autoJob.aborted = true;
+        autoJob.cancel?.();
+        autoJob = {};
+        if (!busy) {
+            stopWork();
+            if (noteAction.hidden) hideNote();
+        }
+    }
+}
+
+/**
+ * Finds the page for the current Markdown in the background while in
+ * Calculator Mode, without blocking further calculations or losing focus.
+ */
+async function autoFind() {
+    cancelAutoFind();
+    if (!calculating || busy || !searchMode) return;
+    const snapshot = editor.getMarkdown();
+    const text = snapshot.slice(0, MAX_PAGE_LENGTH);
+    let fellOff = snapshot.slice(MAX_PAGE_LENGTH);
+    const thisAuto = autoJob = { active: true, aborted: false };
+    let done = 0, total = 0;
+    let noteDelay;
+    const showProgress = () => showWork(() => {
+        if (total === 0) return describeFetching();
+        const progress = done / total;
+        return { text: message(progress < 0.7 ? "searching" : "closing"), progress };
+    });
+    if (!modelReady) showProgress();
+    else noteDelay = setTimeout(() => { if (thisAuto.active && !thisAuto.aborted) showProgress(); }, 1200);
+    try {
+        let number = "1";
+        let finalText = FIRST_PAGE;
+        if (text !== FIRST_PAGE) {
+            const found = await ask({ type: "encode", text, maxBits: maxPageBits() }, {
+                onProgress(tokensDone, tokens) {
+                    done = tokensDone;
+                    total = Math.max(tokens, 1);
+                },
+            }, thisAuto);
+            number = found.number;
+            finalText = found.text;
+            fellOff = found.rest + fellOff;
+        }
+        clearTimeout(noteDelay);
+        if (thisAuto.aborted || editor.getMarkdown() !== snapshot) return;
+        thisAuto.active = false;
+        stopWork();
+        knownPages.set(number, finalText);
+        pageNumber = number;
+        pageContent = finalText;
+        if (finalText !== snapshot) {
+            write(finalText);
+            editor.render();
+            redrawPaper();
+        }
+        searchMode = false;
+        showFind();
+        showPageName();
+        if (fellOff === "") {
+            forgetDraft(draftId);
+            hideNote();
+        } else {
+            showFellOff(fellOff);
+        }
+        if (window.location.hash !== '#page=' + number) {
+            history.replaceState(null, "", '#page=' + number);
+        }
+        rememberVisit(number, finalText);
+    } catch (error) {
+        clearTimeout(noteDelay);
+        if (thisAuto.aborted) return;
+        thisAuto.active = false;
+        console.error(error);
+        stopWork();
+        showNote(
+            error.fetchFailed
+                ? "The notebook slipped on the way to the desk. Shall I pick it up again?"
+                : "Could not find this page right now. Try again?",
+            { action: { label: "Try again", run: autoFind } }
+        );
+    }
+}
+
+async function ensureCalculator() {
+    if (calculator) return calculator;
+    calculatorLoading ??= import('./calculator.mjs').then(({ createCalculator }) => {
+        calculator = createCalculator(calculatorElement, {
+            getMarkdown: () => editor.getMarkdown(),
+            setMarkdown: (markdown, opts = {}) => {
+                if (busy) return;
+                if (opts.scrollToBottom) pendingScrollBottom = true;
+                write(markdown);
+                edited();
+                editor.render();
+                if (OLD && pendingScrollBottom) {
+                    pendingScrollBottom = false;
+                    setTimeout(scrollPageToBottom, 180);
+                }
+                redrawPaper();
+                autoFind();
+            },
+            getProgram: () => getProgramState(),
+            scrollToBottom: scrollPageToBottom,
+            onClose: () => setCalculating(false),
+        });
+        if (latestScope) calculator.setScope(latestScope);
+        return calculator;
+    });
+    return calculatorLoading;
+}
+
+async function setCalculating(value) {
+    calculating = value;
+    if (!calculating) cancelAutoFind();
+    if (calculating && editing) {
+        editing = false;
+        document.body.classList.remove('editing');
+        syncEditable();
+    }
+    document.body.classList.toggle('calculating', calculating);
+    calcButton.setAttribute('aria-pressed', String(calculating));
+    calcButton.title = calculating ? 'Close calculator mode' : 'Open calculator mode';
+    calculatorElement.hidden = !calculating;
+    editor.render();
+    redrawPaper();
+    if (calculating) {
+        const calc = await ensureCalculator();
+        if (!calculating) return;
+        calc.open();
+        redrawPaper();
+        if (searchMode) autoFind();
+    } else if (!busy && !editing) {
+        hideNote();
+    }
 }
 
 function setBusy(value) {
@@ -480,12 +641,13 @@ function showTitle(markdown) {
 }
 
 async function showPage() {
-    const number = pageNumberFromHash();
-    if (number === undefined || window.location.hash !== '#page=' + number) {
-        window.location.replace('#page=' + (number ?? "1"));
-        return;
+    let number = pageNumberFromHash();
+    if (number === undefined) number = "1";
+    if (window.location.hash !== '#page=' + number) {
+        history.replaceState(null, "", '#page=' + number);
     }
 
+    cancelAutoFind();
     job.aborted = true;
     job.cancel?.();
     const thisJob = job = {};
@@ -558,6 +720,8 @@ async function showPage() {
     pageContent = editor.getMarkdown();
     setBusy(false);
     showTitle();
+    calculator?.sync();
+    redrawPaper();
     if (justFound === number && lostEnd !== "") {
         showFellOff(lostEnd);
     } else if (justFound === number) {
@@ -594,6 +758,7 @@ async function showPage() {
 /** Finds the page that what is written is on. */
 async function search() {
     if (busy || !searchMode) return;
+    cancelAutoFind();
     // Far more than a page: do not even try the part that can never fit.
     const all = editor.getMarkdown();
     const text = all.slice(0, MAX_PAGE_LENGTH);
@@ -608,6 +773,7 @@ async function search() {
     });
     try {
         let number = "1";
+        let finalText = FIRST_PAGE;
         if (text !== FIRST_PAGE) {
             const found = await ask({ type: "encode", text, maxBits: maxPageBits() }, {
                 onProgress(tokensDone, tokens) {
@@ -616,17 +782,36 @@ async function search() {
                 },
             }, thisJob);
             number = found.number;
+            finalText = found.text;
             fellOff = found.rest + fellOff;
-            knownPages.set(number, found.text);
+            knownPages.set(number, finalText);
         }
         if (thisJob.aborted) return;
         stopWork();
-        justFound = number;
-        lostEnd = fellOff;
-        // The writing has its page now. If some of it fell off, the draft is
-        // kept: it still holds what the page could not.
-        if (fellOff === "") forgetDraft(draftId);
-        jumpTo(number);
+        // Update the page and URL in place without triggering a reload or hashchange.
+        pageNumber = number;
+        pageContent = finalText;
+        if (finalText !== all) {
+            write(finalText);
+            editor.render();
+            redrawPaper();
+        }
+        searchMode = false;
+        setBusy(false);
+        showFind();
+        showPageName();
+        showTitle();
+        calculator?.sync();
+        if (window.location.hash !== '#page=' + number) {
+            history.replaceState(null, "", '#page=' + number);
+        }
+        if (fellOff === "") {
+            forgetDraft(draftId);
+            showNote(pageContent === "" ? "Found it! The one blank page in the whole notebook." : "Found it! It was on this page all along.", { seconds: 4 });
+        } else {
+            showFellOff(fellOff);
+        }
+        rememberVisit(number, finalText);
     } catch (error) {
         if (thisJob.aborted) return;
         console.error(error);
@@ -657,10 +842,17 @@ function edited() {
     }
     // A note with a button on it stays until it has been dealt with.
     if (noteAction.hidden) hideNote();
+    calculator?.sync();
 }
 
 editButton.addEventListener('click', () => setEditing(true));
-viewButton.addEventListener('click', () => setEditing(false));
+calcButton.addEventListener('click', () => setCalculating(!calculating));
+barCalcButton.addEventListener('click', () => setCalculating(true));
+barEditButton?.addEventListener('click', () => setEditing(true));
+viewButton.addEventListener('click', () => {
+    if (editing) setEditing(false);
+    if (calculating) setCalculating(false);
+});
 findButton.addEventListener('click', () => search());
 
 // Drafts: writing that has not been put on a page yet.
@@ -1009,12 +1201,12 @@ nextButton.addEventListener('click', () => flip(1n));
 // stays the page it is.
 document.addEventListener('keydown', function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.key === 'Escape' && editing && !draftsDialog.open && document.activeElement !== pageNumberElement) {
-        setEditing(false);
-        return;
+    if (e.key === 'Escape' && !draftsDialog.open && document.activeElement !== pageNumberElement) {
+        if (editing) { setEditing(false); return; }
+        if (calculating && !calculator?.hasFocus()) { setCalculating(false); return; }
     }
-    if (!editing) return;
-    const typing = editor.hasFocus() || document.activeElement === pageNumberElement;
+    if (!editing && !calculating) return;
+    const typing = editor.hasFocus() || document.activeElement === pageNumberElement || calculator?.hasFocus() || document.activeElement?.matches?.('input, textarea, select');
     let pages;
     if (e.key === 'PageDown' || (e.key === 'ArrowRight' && !typing)) pages = 1n;
     else if (e.key === 'PageUp' || (e.key === 'ArrowLeft' && !typing)) pages = -1n;
@@ -1191,18 +1383,52 @@ showPage();
 // by the browser, from Markdown turned into HTML) is still here, to go
 // back to and compare: with ?old in the address. The paper never falls
 // back to it by itself.
+if (OLD) {
+    import('./compute.mjs').then((compute) => {
+        compute.scoped.call = (nextScope) => {
+            latestScope = nextScope;
+            calculator?.setScope(nextScope);
+        };
+        getProgramState = () => {
+            const cellNodes = [...content.querySelectorAll('.cell[data-cell]')];
+            return {
+                cells: cellNodes.map((cell) => cell.dataset.source),
+                math: cellNodes.map((cell) => cell.dataset.math === '1'),
+                values: [],
+                scope: latestScope,
+            };
+        };
+    }).catch(() => {});
+}
 if (!OLD) {
     import('./paperview.mjs').then(async (view) => {
         await view.ready();
         const holder = document.getElementById('paperview');
         holder.hidden = false;
         paperSheets = view.sheets;
+        getProgramState = () => view.currentProgram();
+        view.scoped.call = (nextScope) => {
+            latestScope = nextScope;
+            calculator?.setScope(nextScope);
+        };
         let drawn = null;
         let busy = false;
+        let queued = false;
         const draw = async () => {
             const markdown = editor.getMarkdown();
-            const width = Math.min(661, document.documentElement.clientWidth - 40);
-            if (busy || drawn === `${width} ${markdown}`) return;
+            const available = sheet.clientWidth || document.documentElement.clientWidth;
+            const width = Math.min(661, Math.max(280, available - 40));
+            if (busy) {
+                queued = true;
+                return;
+            }
+            if (drawn === `${width} ${markdown}`) {
+                if (pendingScrollBottom) {
+                    pendingScrollBottom = false;
+                    scrollPageToBottom();
+                }
+                return;
+            }
             busy = true;
             try {
                 await view.draw(holder, markdown, width);
@@ -1213,8 +1439,16 @@ if (!OLD) {
                 drawn = moved ? null : `${width} ${markdown}`;
                 moved = false;
                 busy = false;
+                if (queued || editor.getMarkdown() !== markdown) {
+                    queued = false;
+                    draw();
+                } else if (pendingScrollBottom) {
+                    pendingScrollBottom = false;
+                    scrollPageToBottom();
+                }
             }
         };
+        redrawPaper = () => { draw(); };
         // (a control of the page's program has been moved: the same page, drawn again)
         let moved = false;
         view.changed.call = () => { moved = busy; drawn = null; draw(); };

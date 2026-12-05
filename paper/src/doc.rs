@@ -37,8 +37,8 @@ pub enum Block {
     /// its columns (-1 left, 0 middle, 1 right), its head, and its rows: cells of writing
     Table { sides: Vec<i8>, head: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>> },
     Rule,
-    /// a block of the page's program (```python run): its code, and whether that is put away
-    Program { source: String, hide: bool },
+    /// a block of the page's program (```python run): its code, whether that is put away, and whether it renders as math
+    Program { source: String, hide: bool, math: bool },
     /// a drawing (```sketch), as it is written
     Sketch(String),
     /// a section that can be folded away, under its heading
@@ -87,13 +87,24 @@ pub fn computing(markdown: &str) -> bool {
     markdown.lines().any(|line| is_program(line.trim_start().trim_start_matches(['`', '~']).trim()).is_some() && (line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~")))
 }
 
-/// For the first line of a fenced block (what follows the fence): whether it is of the page's program, and then whether its code is put away.
-fn is_program(info: &str) -> Option<bool> {
+/// For the first line of a fenced block (what follows the fence): whether it is of the page's program,
+/// whether its code is put away, and whether it renders as typeset math.
+fn is_program(info: &str) -> Option<(bool, bool)> {
     let mut words = info.split_whitespace();
     if !words.next()?.eq_ignore_ascii_case("python") || !words.next()?.eq_ignore_ascii_case("run") {
         return None;
     }
-    Some(words.any(|word| word.eq_ignore_ascii_case("hide")))
+    let mut hide = false;
+    let mut math = false;
+    for word in words {
+        if word.eq_ignore_ascii_case("hide") {
+            hide = true;
+        } else if word.eq_ignore_ascii_case("math") {
+            math = true;
+            hide = true;
+        }
+    }
+    Some((hide, math))
 }
 
 /// The page with its values taken out (a sign and a number in the place of each), and the values: what each is written as.
@@ -300,7 +311,7 @@ pub fn read(markdown: &str) -> Page {
                 TagEnd::CodeBlock => {
                     if let Some(Open::Code(language, text)) = open.pop() {
                         let block = match is_program(&language) {
-                            Some(hide) => Block::Program { source: text, hide },
+                            Some((hide, math)) => Block::Program { source: text, hide, math },
                             None if language.trim().eq_ignore_ascii_case("sketch") => Block::Sketch(text),
                             None => Block::Code { language, text },
                         };
@@ -488,4 +499,41 @@ pub fn cells(page: &Page) -> Vec<&str> {
     let mut out = Vec::new();
     walk(&page.blocks, &mut out);
     out
+}
+
+/// For each block of the page's program, in order: whether it is a math block (```python run math).
+pub fn cell_math(page: &Page) -> Vec<bool> {
+    fn walk(blocks: &[Block], out: &mut Vec<bool>) {
+        for block in blocks {
+            match block {
+                Block::Program { math, .. } => out.push(*math),
+                Block::Quote { blocks, .. } | Block::Details { blocks, .. } => walk(blocks, out),
+                Block::List { items, .. } => {
+                    for item in items {
+                        walk(&item.blocks, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.blocks, &mut out);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn python_run_math_is_hidden_math_program() {
+        let md = "```python run math\nx = 2 + 2\n```\n\n```python run\ny = 3\n```\n";
+        let page = read(md);
+        assert!(page.computing);
+        assert_eq!(cells(&page), vec!["x = 2 + 2\n", "y = 3\n"]);
+        assert_eq!(cell_math(&page), vec![true, false]);
+        assert!(matches!(&page.blocks[0], Block::Program { hide: true, math: true, .. }));
+        assert!(matches!(&page.blocks[1], Block::Program { hide: false, math: false, .. }));
+    }
 }

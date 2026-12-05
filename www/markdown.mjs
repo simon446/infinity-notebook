@@ -50,10 +50,12 @@ rules.fence = (tokens, index, _options, env) => {
   // what a program itself writes, and not before all of it has come.)
   const program = /^python\s+run\b(.*)$/i.exec(token.info.trim());
   if (program && !env.nested) {
-    const code = `<pre${/\bhide\b/i.test(program[1]) ? ' class="put-away"' : ""}><code class="language-python">${rows(token.content)}</code></pre>\n`;
+    const math = /\bmath\b/i.test(program[1]);
+    const hide = math || /\bhide\b/i.test(program[1]);
+    const code = `<pre${hide ? ' class="put-away"' : ""}><code class="language-python">${rows(token.content)}</code></pre>\n`;
     if (growing()) return code;
     env.cells = (env.cells ?? 0) + 1;
-    return `${code}<div class="cell blank" data-cell="${env.cells - 1}" data-source="${escapeHtml(token.content)}"></div>\n`;
+    return `${code}<div class="cell blank" data-cell="${env.cells - 1}"${math ? ' data-math="1"' : ""} data-source="${escapeHtml(token.content)}"></div>\n`;
   }
   if (token.info.trim().toLowerCase() !== "mermaid") {
     const language = token.info.trim().split(/\s+/)[0];

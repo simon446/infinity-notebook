@@ -23,7 +23,7 @@
 export const UNIT = 5;   // pixels per unit of a sketch
 const LINE = 30;         // height of a ruled line, as in index.html
 
-const whole = (word) => /^-?\d+$/.test(word);
+const num = (word) => /^-?\d+(?:\.\d+)?$/.test(word);
 
 /**
  * Reads a sketch. With `growing`, the text is still arriving: the last
@@ -40,24 +40,24 @@ export function parse(text, growing = false) {
     const [kind, ...rest] = words;
     if (kind === "t") {
       // (the words may still be arriving: they are written as far as they have come)
-      const written = /^\s*t\s+(-?\d+)\s+(-?\d+)\s(.*)$/.exec(line);
+      const written = /^\s*t\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s(.*)$/.exec(line);
       if (written && written[3].trim() !== "") items.push({ kind, at: [Number(written[1]), Number(written[2])], text: written[3].trim() });
       return;
     }
-    if (kind === "s" || kind === "p") {
+    if (kind === "s" || kind === "p" || kind === "c") {
       const moves = [];
       for (const pair of rest) {
         const [x, y, more] = pair.split(",");
-        if (more !== undefined || !whole(x ?? "") || !whole(y ?? "")) break;
+        if (more !== undefined || !num(x ?? "") || !num(y ?? "")) break;
         moves.push([Number(x), Number(y)]);
       }
       if (moves.length === 0) return;
       const points = [moves[0]];
       for (const [dx, dy] of moves.slice(1)) points.push([points[points.length - 1][0] + dx, points[points.length - 1][1] + dy]);
       items.push({ kind, points });
-    } else if (kind === "r" || kind === "e" || kind === "l") {
+    } else if (kind === "r" || kind === "e" || kind === "l" || kind === "d") {
       // (a shape is drawn once all of it has come)
-      if (rest.length < 4 || !rest.slice(0, 4).every(whole)) return;
+      if (rest.length < 4 || !rest.slice(0, 4).every(num)) return;
       items.push({ kind, at: rest.slice(0, 4).map(Number) });
     }
   });
@@ -131,6 +131,17 @@ export function draw(picture, items, rough) {
     }
     if (item.kind === "r") return pen.rectangle(at[0], at[1], at[2], at[3], how);
     if (item.kind === "e") return pen.ellipse(at[0], at[1], 2 * at[2], 2 * at[3], how);
+    if (item.kind === "d") {
+      const line = document.createElementNS(SVG, "line");
+      line.setAttribute("x1", at[0]);
+      line.setAttribute("y1", at[1]);
+      line.setAttribute("x2", at[2]);
+      line.setAttribute("y2", at[3]);
+      line.setAttribute("stroke", "var(--faded-ink)");
+      line.setAttribute("stroke-width", "1");
+      line.setAttribute("stroke-dasharray", "3 4");
+      return line;
+    }
     if (item.kind === "l") return pen.line(at[0], at[1], at[2], at[3], how);
     if (item.kind === "p") {
       const corners = item.points.map(([x, y]) => [x * UNIT, y * UNIT]);
@@ -141,6 +152,10 @@ export function draw(picture, items, rough) {
     const line = document.createElementNS(SVG, "path");
     line.setAttribute("d", strokePath(item.points.map(([x, y]) => [x * UNIT, y * UNIT])));
     line.setAttribute("class", "stroke");
+    if (item.kind === "c") {
+      line.setAttribute("stroke", "var(--code-blue)");
+      line.setAttribute("stroke-width", "2");
+    }
     return line;
   });
   picture.replaceChildren(...nodes);

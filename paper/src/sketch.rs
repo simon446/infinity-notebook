@@ -25,20 +25,20 @@ fn read(text: &str) -> Vec<Thing> {
     for line in text.lines() {
         let mut words = line.split_whitespace();
         let Some(kind) = words.next() else { continue };
-        let whole = |word: &str| word.parse::<i64>().ok().map(|value| value as f64);
+        let num = |word: &str| word.parse::<f64>().ok().filter(|v| v.is_finite());
         match kind {
             "t" => {
-                let (Some(x), Some(y)) = (words.next().and_then(whole), words.next().and_then(whole)) else { continue };
+                let (Some(x), Some(y)) = (words.next().and_then(num), words.next().and_then(num)) else { continue };
                 let written: Vec<&str> = words.collect();
                 if !written.is_empty() {
                     things.push(Thing::Words(x, y, written.join(" ")));
                 }
             }
-            "s" | "p" => {
+            "s" | "p" | "c" => {
                 let mut points: Vec<(f64, f64)> = Vec::new();
                 for pair in words {
                     let mut parts = pair.split(',');
-                    let (Some(x), Some(y), None) = (parts.next().and_then(whole), parts.next().and_then(whole), parts.next()) else { break };
+                    let (Some(x), Some(y), None) = (parts.next().and_then(num), parts.next().and_then(num), parts.next()) else { break };
                     match points.last() {
                         Some(last) => points.push((last.0 + x, last.1 + y)),
                         None => points.push((x, y)),
@@ -48,8 +48,8 @@ fn read(text: &str) -> Vec<Thing> {
                     things.push(Thing::Points(kind.chars().next().unwrap(), points));
                 }
             }
-            "r" | "e" | "l" => {
-                let numbers: Vec<f64> = words.take(4).filter_map(whole).collect();
+            "r" | "e" | "l" | "d" => {
+                let numbers: Vec<f64> = words.take(4).filter_map(num).collect();
                 if numbers.len() == 4 {
                     things.push(Thing::Shape(kind.chars().next().unwrap(), [numbers[0], numbers[1], numbers[2], numbers[3]]));
                 }
@@ -90,6 +90,10 @@ pub fn draw(text: &str, fonts: &Fonts, ink: Ink) -> (Vec<Item>, f64, f64) {
                     Step::Curve(x + kx, y - ry, x + rx, y - ky, x + rx, y),
                 ]));
             }
+            Thing::Shape('d', [x1, y1, x2, y2]) => {
+                reach(x1.max(x2) * UNIT, y1.max(y2) * UNIT);
+                items.push(Item::Stroke { steps: vec![Step::Move(x1 * UNIT, y1 * UNIT), Step::Line(x2 * UNIT, y2 * UNIT)], width: 1.0, ink: Ink::Faded, dashed: true });
+            }
             Thing::Shape(_, [x1, y1, x2, y2]) => {
                 reach(x1.max(x2) * UNIT, y1.max(y2) * UNIT);
                 items.push(hand(&[Step::Move(x1 * UNIT, y1 * UNIT), Step::Line(x2 * UNIT, y2 * UNIT)]));
@@ -103,6 +107,8 @@ pub fn draw(text: &str, fonts: &Fonts, ink: Ink) -> (Vec<Item>, f64, f64) {
                     let mut outline = vec![Step::Move(points[0].0, points[0].1)];
                     outline.extend(points[1..].iter().map(|(x, y)| Step::Line(*x, *y)));
                     items.push(hand(&outline));
+                } else if kind == 'c' {
+                    items.push(Item::Stroke { steps: stroke(&points), width: 2.0, ink: Ink::Worked, dashed: false });
                 } else {
                     items.push(Item::Stroke { steps: stroke(&points), width: 1.6, ink, dashed: false });
                 }

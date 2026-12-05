@@ -126,7 +126,11 @@ impl Page {
         if !self.page.computing {
             return String::new();
         }
-        let program = program::Program { cells: doc::cells(&self.page).into_iter().map(str::to_string).collect(), exprs: doc::values(&self.markdown).1 };
+        let program = program::Program {
+            cells: doc::cells(&self.page).into_iter().map(str::to_string).collect(),
+            math: doc::cell_math(&self.page),
+            exprs: doc::values(&self.markdown).1,
+        };
         serde_json::to_string(&program).expect("a program can always be written out")
     }
 
