@@ -359,13 +359,33 @@ function shortCode(number) {
     return code;
 }
 
-/** The address of a page, as short as it can be written. */
-function shortLink(number) {
+function shortFragment(number) {
     const code = shortCode(number);
     // A code that reads as "p" and digits would be taken for the older form
     // of link to another page, so such a page keeps its long address.
-    const fragment = /^p\d+$/.test(code) ? 'page=' + number : code;
-    return window.location.href.split('#')[0] + '#' + fragment;
+    return /^p\d+$/.test(code) ? 'page=' + number : code;
+}
+
+/** The address of a page, as short as it can be written. */
+function shortLink(number) {
+    return window.location.href.split('#')[0] + '#' + shortFragment(number);
+}
+
+/** Updates the browser URL in place: ?calc#<b64> in Calculator Mode, #page=<decimal> otherwise. */
+function syncUrl(number = pageNumber) {
+    if (!number) return;
+    const params = new URLSearchParams(window.location.search);
+    if (calculating) params.set('calc', '');
+    else params.delete('calc');
+    const query = [...params.entries()]
+        .map(([k, v]) => (v === '' ? encodeURIComponent(k) : `${encodeURIComponent(k)}=${encodeURIComponent(v)}`))
+        .join('&');
+    const search = query ? `?${query}` : '';
+    const hash = calculating ? `#${shortFragment(number)}` : `#page=${number}`;
+    const target = `${window.location.pathname}${search}${hash}`;
+    if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== target) {
+        history.replaceState(null, "", target);
+    }
 }
 
 // Pages live in the URL as #page=<page number>. A short link (#<code>) and
@@ -389,7 +409,10 @@ function pageNumberFromHash() {
 function jumpTo(number) {
     // Compare with the URL, not `pageNumber`, which lags behind it for a
     // moment after every jump.
-    if (number === pageNumberFromHash()) showPage();
+    if (number === pageNumberFromHash()) const START_CALC = new URLSearchParams(location.search).has('calc');
+if (START_CALC) calculating = true;
+showPage();
+if (START_CALC) setCalculating(true);
     else window.location.hash = 'page=' + number;
 }
 
@@ -486,9 +509,7 @@ async function autoFind() {
         } else {
             showFellOff(fellOff);
         }
-        if (window.location.hash !== '#page=' + number) {
-            history.replaceState(null, "", '#page=' + number);
-        }
+        syncUrl(number);
         rememberVisit(number, finalText);
     } catch (error) {
         clearTimeout(noteDelay);
@@ -545,6 +566,7 @@ async function setCalculating(value) {
     calcButton.setAttribute('aria-pressed', String(calculating));
     calcButton.title = calculating ? 'Close calculator mode' : 'Open calculator mode';
     calculatorElement.hidden = !calculating;
+    syncUrl();
     editor.render();
     redrawPaper();
     if (calculating) {
@@ -643,9 +665,7 @@ function showTitle(markdown) {
 async function showPage() {
     let number = pageNumberFromHash();
     if (number === undefined) number = "1";
-    if (window.location.hash !== '#page=' + number) {
-        history.replaceState(null, "", '#page=' + number);
-    }
+    syncUrl(number);
 
     cancelAutoFind();
     job.aborted = true;
@@ -802,9 +822,7 @@ async function search() {
         showPageName();
         showTitle();
         calculator?.sync();
-        if (window.location.hash !== '#page=' + number) {
-            history.replaceState(null, "", '#page=' + number);
-        }
+        syncUrl(number);
         if (fellOff === "") {
             forgetDraft(draftId);
             showNote(pageContent === "" ? "Found it! The one blank page in the whole notebook." : "Found it! It was on this page all along.", { seconds: 4 });
@@ -1101,7 +1119,10 @@ function openDraft(draft) {
     }
     letGoOfDraft();
     pendingDraft = draft;
-    if (draft.page === pageNumber) showPage();
+    if (draft.page === pageNumber) const START_CALC = new URLSearchParams(location.search).has('calc');
+if (START_CALC) calculating = true;
+showPage();
+if (START_CALC) setCalculating(true);
     else jumpTo(draft.page);
 }
 
@@ -1375,7 +1396,10 @@ try {
     if (draft && draft.page === pageNumberFromHash() && !(await openDraftIds()).has(id)) pendingDraft = draft;
     else sessionStorage.removeItem(TAB_DRAFT_KEY);
 } catch { /* no storage: nothing to go on with */ }
+const START_CALC = new URLSearchParams(location.search).has('calc');
+if (START_CALC) calculating = true;
 showPage();
+if (START_CALC) setCalculating(true);
 
 // A page is read as the notebook's own paper lays it out (../paper, in Rust:
 // paperview.mjs draws it from the same marks its PDF is written from), and
